@@ -1,0 +1,92 @@
+import { useState } from "react";
+import { Check, X } from "lucide-react";
+export function Choice({
+  items,
+  value,
+  set,
+  kind,
+  add,
+  placeholder,
+  disabled = false,
+}: {
+  items: string[];
+  value: string;
+  set: (v: string) => void;
+  kind: string;
+  add: (value: string) => void;
+  placeholder?: string;
+  disabled?: boolean;
+}) {
+  const [adding, start] = useState(false),
+    [text, write] = useState("");
+  function save() {
+    const v = text.trim();
+    if (!v || v === "__create__" || (kind === "责任方式" && /[;；:：]/.test(v)))
+      return;
+    add(v);
+    set(v);
+    start(false);
+    write("");
+  }
+  if (adding)
+    return (
+      <div className="newChoice" onClick={(e) => e.stopPropagation()}>
+        <input
+          autoFocus
+          placeholder={"新" + kind}
+          aria-label={"新" + kind}
+          value={text}
+          maxLength={48}
+          onChange={(e) =>
+            write(
+              kind === "责任方式"
+                ? e.target.value.replace(/[;；:：]/g, "")
+                : e.target.value,
+            )
+          }
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              save();
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              start(false);
+            }
+          }}
+        />
+        <button
+          type="button"
+          title={"保存" + kind}
+          disabled={!text.trim()}
+          onClick={save}
+        >
+          <Check />
+        </button>
+        <button type="button" title="取消新增" onClick={() => start(false)}>
+          <X />
+        </button>
+      </div>
+    );
+  return (
+    <select
+      aria-label={kind}
+      disabled={disabled}
+      value={value}
+      onChange={(e) =>
+        e.target.value === "__create__" ? start(true) : set(e.target.value)
+      }
+    >
+      {placeholder && <option value="">{placeholder}</option>}
+      {value && !items.includes(value) && (
+        <option hidden={kind === "语言"}>{value}</option>
+      )}
+      {items.map((v) => (
+        <option key={v}>{v}</option>
+      ))}
+      <option value="__create__">
+        {["类型", "责任方式"].includes(kind) ? "＋ 新增" : "＋ 新增" + kind}
+      </option>
+    </select>
+  );
+}
