@@ -33,7 +33,15 @@ brew install --cask karl24601/tap/bibliotheca
 - **Windows** 数据保存在 `Bibliotheca.exe` 旁的 `Data` 文件夹。把新版解压到新目录，复制原来的整个 `Data` 文件夹，再启动新版。
 - **Mac** 数据位于 `~/Library/Application Support/Bibliotheca/Data`。手动安装的用户可直接替换应用。通过 Homebrew 安装的用户可运行 `brew update`，再运行 `brew upgrade --cask karl24601/tap/bibliotheca`。
 
-Zotero、MinerU 和 AI 服务可在“工作台设置”中的“API 管理”里配置。使用这些服务时，所选书目、PDF 或提问内容会发送给相应服务商。换电脑后可能需要重新填写密钥。
+## API 配置
+
+三个接口均可在“工作台设置 → API 管理”中配置，按需启用，不影响基础文献管理功能。
+
+- **Zotero API**：登录 [Zotero API 密钥管理](https://www.zotero.org/settings/keys)，创建密钥，授予个人文献库的读取和写入权限。将密钥填入“Zotero API”并保存；导出文献时选择“直连 Zotero → 发送到 Zotero”。无需另填用户 ID。
+- **MinerU API**：登录 [MinerU 官网](https://mineru.net/)，在 API 管理中申请精准解析 API Token（[接口文档](https://mineru.net/doc/docs/)）。在“MinerU API”中填入密钥，可同时记录名称与到期日期；在本地书库选择 PDF 的“MinerU OCR”，选择密钥及页码范围后提交识别。
+- **AI API（以 DeepSeek 为例）**：登录 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key。在“AI API”中新增接口，完整地址填写 `https://api.deepseek.com/chat/completions`，模型名称例如 `deepseek-flash`（参见 [官方模型列表](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)），填写 API 密钥并保存。在文献研究或作者研究中选择该接口即可使用。
+
+使用外部服务时，相应书目、PDF 或研究内容会发送给服务商；用量与费用以各服务平台为准。换电脑后可能需要重新填写密钥。
 
 ## 从源码构建
 
