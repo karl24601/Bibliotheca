@@ -55,13 +55,20 @@ npm test
 
 **Windows** 在 PowerShell 中运行 `.\build-win.ps1`。脚本会下载并校验 Electron，构建结果位于 `build/Bibliotheca-1.0.0`。
 
-**Mac** 另需 Python 3、rcodesign 0.29.0、zip 和 unzip。下载 [Electron 45.8.2 ARM64](https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-darwin-arm64.zip)，把压缩包放在项目根目录，确保 `build/mac` 和目标 ZIP 尚不存在，再运行以下命令。
+**Mac** 另需 Python 3.9 或以上、rcodesign 0.29.0、zip 和 unzip。下载 [Electron 45.8.2 ARM64](https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-darwin-arm64.zip)，把压缩包放在项目根目录，确保 `build/mac` 和目标 ZIP 尚不存在，再运行以下命令。
 
 ```sh
 python3 build-mac.py electron-v45.8.2-darwin-arm64.zip
 ```
 
-生成的 `build/Bibliotheca-1.0.0-macOS-arm64.zip` 使用本地签名和 `src/macOS.icns`。如需重绘图标，可通过 `make-mac-icon.mjs` 生成（需另安装 `@resvg/resvg-js@2.6.2`）。
+构建脚本将 `src/macOS.icns` 原样放入应用，使用本地签名，统一文件、目录和符号链接的修改时间。打包前和解压后均检查应用与图标，在 Mac 上还会调用系统的 `iconutil` 和 `codesign` 进行验证。通过检查后才生成 `build/Bibliotheca-1.0.0-macOS-arm64.zip`。
+
+仅在需要改动图案时，在 Mac 上运行以下命令重绘。脚本使用系统自带的 `iconutil` 编译 10 个规格，反向解包核对尺寸后才替换图标。常规打包无需安装绘图依赖。
+
+```sh
+npm install --no-save --package-lock=false @resvg/resvg-js@2.6.2
+node make-mac-icon.mjs
+```
 
 ## 许可
 

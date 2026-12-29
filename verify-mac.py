@@ -1,5 +1,75 @@
-import pathlib,struct,hashlib,plistlib,os,sys
+"""Validate the unpacked Apple Silicon application and the checked-in icon."""
+import pathlib,struct,hashlib,plistlib,os,sys,subprocess,tempfile
+
+if not __debug__:
+    raise RuntimeError("Verification requires Python assertions enabled")
+
+def check_icon(data):
+    # iconutil can use ARGB for the two smallest 1x representations.
+    sizes = {
+        b'ic04':16, b'ic05':32, b'ic07':128, b'ic08':256, b'ic09':512,
+        b'ic11':32, b'ic12':64, b'ic13':256, b'ic14':512, b'ic10':1024,
+    }
+    assert data[:4] == b'icns' and int.from_bytes(data[4:8], 'big') == len(data)
+    pos = 8
+    seen = set()
+    while pos < len(data):
+        kind, length = struct.unpack_from('>4sI', data, pos)
+        assert 8 <= length <= len(data) - pos, (kind, length)
+        raw = data[pos+8:pos+length]
+        pos += length
+        if kind not in sizes:
+            continue
+        assert kind not in seen, kind
+        seen.add(kind)
+        size = sizes[kind]
+        if raw.startswith(b'ARGB'):
+            # Four separately compressed planar channels (A, R, G, B).
+            offset = 4
+            for channel in range(4):
+                plane = bytearray()
+                while len(plane) < size * size:
+                    code = raw[offset]
+                    offset += 1
+                    if code < 128:
+                        plane.extend(raw[offset:offset+code+1])
+                        offset += code + 1
+                    else:
+                        plane.extend([raw[offset]] * (code - 125))
+                        offset += 1
+                assert len(plane) == size * size, kind
+                if channel == 0:
+                    assert plane[0] == 0 and max(plane) == 255, kind
+            assert offset == len(raw)
+        else:
+            assert raw.startswith(b'\x89PNG\r\n\x1a\n') and raw[12:16] == b'IHDR', kind
+            assert struct.unpack_from('>II', raw, 16) == (size, size) and raw[25] == 6, kind
+    assert seen == set(sizes), set(sizes)-seen
+
+def check_bundle(app):
+    contents = app / 'Contents'
+    meta = plistlib.loads((contents / 'Info.plist').read_bytes())
+    assert meta['CFBundleIdentifier'] == 'org.bibliotheca.desktop'
+    assert meta['CFBundleIconFile'] == 'Bibliotheca.icns'
+    icon = contents / 'Resources' / meta['CFBundleIconFile']
+    data = icon.read_bytes()
+    assert data == (pathlib.Path(__file__).parent / 'src/macOS.icns').read_bytes()
+    check_icon(data)
+    assert not (contents / 'Resources/electron.icns').exists()
+    for path in [app, *app.rglob('*')]:
+        assert path.lstat().st_mtime >= 1577836800, ('stale mtime', path)
+    if sys.platform == 'darwin':
+        with tempfile.TemporaryDirectory() as tmp:
+            decoded = pathlib.Path(tmp) / 'check.iconset'
+            subprocess.run(['/usr/bin/iconutil','-c','iconset','-o',decoded,icon],check=True)
+            for n in [16,32,128,256,512]:
+                for suffix in ['', '@2x']:
+                    assert (decoded / f'icon_{n}x{n}{suffix}.png').is_file()
+        subprocess.run(['/usr/bin/codesign','--verify','--deep','--strict','--verbose=2',app],check=True)
+    print('10 icon representations, bundle icon and modification times OK')
+
 app=pathlib.Path(sys.argv[1])
+check_bundle(app)
 n=0
 cdhash={}
 for p in app.rglob('*'):

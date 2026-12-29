@@ -1,6 +1,12 @@
 // Optional artwork rebuild. The Mac packager uses the checked-in ICNS.
-import { readFileSync, writeFileSync } from "node:fs";
-import { Resvg } from "@resvg/resvg-js";
+import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+
+if (process.platform !== "darwin") {
+  throw new Error("重绘 Mac 图标需要 macOS 自带的 iconutil。常规构建可直接使用 src/macOS.icns。");
+}
+const { Resvg } = await import("@resvg/resvg-js");
 
 // Reuse the original monogram, without the square bookplate.
 const beta = readFileSync("src/icon.svg", "utf8").match(/<path d="M8 92[^"]+"\/>/)?.[0];
@@ -51,21 +57,32 @@ function render(n) {
   return new Resvg(svg).render().asPng();
 }
 
-function chunk(type, body) {
-  const header = Buffer.alloc(8);
-  header.write(type, "ascii");
-  header.writeUInt32BE(body.length + 8, 4);
-  return Buffer.concat([header, body]);
+// Give Apple the 5 logical sizes at both scales. Never write an ICNS header here.
+const work = mkdtempSync("src/.mac-icon-");
+try {
+  const sources = join(work, "Bibliotheca.iconset");
+  const compiled = join(work, "Bibliotheca.icns");
+  const decoded = join(work, "decoded.iconset");
+  mkdirSync(sources);
+  const sizes = new Map();
+  for (const size of [16, 32, 128, 256, 512]) {
+    for (const scale of [1, 2]) {
+      const filename = `icon_${size}x${size}${scale === 2 ? "@2x" : ""}.png`;
+      const pixels = size * scale;
+      sizes.set(filename, pixels);
+      writeFileSync(join(sources, filename), render(pixels));
+    }
+  }
+  execFileSync("/usr/bin/iconutil", ["-c", "icns", "-o", compiled, sources]);
+  execFileSync("/usr/bin/iconutil", ["-c", "iconset", "-o", decoded, compiled]);
+  for (const [filename, pixels] of sizes) {
+    const png = readFileSync(join(decoded, filename));
+    if (png.toString("ascii", 1, 4) !== "PNG" ||
+        png.readUInt32BE(16) !== pixels || png.readUInt32BE(20) !== pixels) {
+      throw new Error(`iconutil round-trip failed: ${filename}`);
+    }
+  }
+  renameSync(compiled, "src/macOS.icns");
+} finally {
+  rmSync(work, { recursive: true, force: true });
 }
-
-// Standard and Retina representations, with simplified artwork below 128 px.
-const slots = {
-  icp4: 16, icp5: 32, icp6: 64, ic07: 128, ic08: 256, ic09: 512, ic10: 1024,
-  ic11: 32, ic12: 64, ic13: 256, ic14: 512,
-};
-const images = new Map();
-const parts = Object.entries(slots).map(([type, pixels]) => {
-  if (!images.has(pixels)) images.set(pixels, render(pixels));
-  return chunk(type, images.get(pixels));
-});
-writeFileSync("src/macOS.icns", chunk("icns", Buffer.concat(parts)));
