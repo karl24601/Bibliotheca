@@ -258,6 +258,30 @@ setImmediate(async () => {
       await choose("local");
       assert(!q("dialog input[type=password]") && !q("dialog small"));
       console.log("PASS OCR settings, workspace and local/online selector");
+      const mineru = require(path.join(dir, "mineru.cjs"));
+      const finish = Promise.withResolvers();
+      mineru.parse = () => finish.promise;
+      await click("本地解析");
+      assert(q("dialog .btn.primary").disabled);
+      q('dialog button[aria-label="关闭"]').click();
+      await pause();
+      assert(!q("dialog[open]"));
+      await click("识别结果");
+      assert(q("dialog .resultRow").textContent.includes("识别中"));
+      await click("关闭");
+      finish.reject(Object.assign(new Error("models"), { mineru: "models" }));
+      await pause();
+      assert(!q("dialog[open]"));
+      await click("识别结果");
+      assert(
+        q("dialog .resultRow").textContent.includes(
+          "本地解析失败，请检查 MinerU 配置。",
+        ),
+      );
+      await click("关闭");
+      console.log(
+        "PASS dismiss running OCR, track in history, no unexpected dialog",
+      );
       w.close();
       console.log("PASS packaged renderer search placeholder and directory");
     } else {
@@ -281,6 +305,55 @@ setImmediate(async () => {
       assert(win.visible);
       app.emit("before-quit");
       win.emit("close", { preventDefault: () => assert.fail() });
+    }
+    if (JSDOM) {
+      const dir = path.resolve(process.argv[2]);
+      const {
+        files: [item],
+      } = await handlers.get("books")(ev);
+      const gate = Promise.withResolvers();
+      require(path.join(dir, "mineru.cjs")).parse = () => gate.promise;
+      let exits = 0;
+      app.quit = () => {
+        exits++;
+      };
+      function closeWindow(explicit) {
+        if (explicit) app.emit("before-quit");
+        win.emit("close", {
+          preventDefault: () => assert.fail("blocked close"),
+        });
+        win.isDestroyed = () => true;
+        win.emit("closed");
+        if (explicit) {
+          let deferred = false;
+          app.emit("will-quit", {
+            preventDefault() {
+              deferred = true;
+            },
+          });
+          assert(deferred);
+        } else app.emit("window-all-closed");
+      }
+      const task = handlers.get("service")(ev, {
+        action: "ocr",
+        params: { mode: "local", id: item.id, start: 1, end: 300 },
+      });
+      closeWindow(mac);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.equal(exits, 0);
+      app.emit(mac ? "activate" : "second-instance");
+      assert(win.visible && win.webContents !== ev.sender);
+      const [live] = await handlers.get("results")(
+        { sender: win.webContents, senderFrame: win.webContents.mainFrame },
+        { op: "list" },
+      );
+      assert(live.local && live.busy && live.end === 300);
+      closeWindow(false);
+      gate.reject(Object.assign(new Error("models"), { mineru: "models" }));
+      assert.equal((await task).issue, "models");
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      assert.equal(exits, 1);
+      console.log("PASS immediate quit during OCR, reopen and exit once idle");
     }
     console.log(
       "PASS mock Electron",

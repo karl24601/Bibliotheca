@@ -338,12 +338,42 @@ async function testVersion5() {
   db = library(folder);
   assert.deepEqual(db.read(), data);
   const archive = Buffer.from(
-    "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",
+    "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",
     "base64",
   );
   const { results, extractMarkdown } = require("./build/app/results.cjs");
-  const content = "# 书目测试\n\n原文 αβγ\n";
-  assert.equal(extractMarkdown(archive), content);
+  const originalMD =
+    "# 书目测试\n\n原文 αβγ<sup>1</sup>\n\n![](images/图.png)\n\n1. 已有脚注\n";
+  const content =
+    "# 书目测试\n\n原文 αβγ[^1]\n\n![](images/图.png)\n\n## 注释\n\n第 1 页　2. 补回脚注\n\n[^1]: 已有脚注\n";
+  const { footnotes } = require("./build/app/reading.cjs");
+  const sample =
+    '甲<sup>1</sup>。\n\n<small><span data-block-type="page_footnote">1. 甲注</span></small>\n\n乙①。\n\n① 乙注';
+  assert.equal(
+    footnotes(sample, [
+      { page: 0, value: "1. 甲注" },
+      { page: 1, value: "① 乙注" },
+    ]),
+    "甲[^1]。\n\n乙[^2]。\n\n[^1]: 甲注\n\n[^2]: 乙注\n",
+  );
+  const existing = "原文[^1]\n\n[^1]: 原注";
+  assert.equal(footnotes(existing, [{ page: 0, value: "1. 原注" }]), existing);
+  assert.equal(
+    footnotes(existing + "\n\n甲〔2〕、乙³。", [
+      { page: 1, value: "〔2〕甲注" },
+      { page: 1, value: "3. 乙注" },
+    ]),
+    existing + "\n\n甲[^2]、乙[^3]。\n\n[^2]: 甲注\n\n[^3]: 乙注\n",
+  );
+  const ambiguous = "甲¹，乙¹。\n\n1. 不确定";
+  assert.equal(
+    footnotes(ambiguous, [{ page: 0, value: "1. 不确定" }]),
+    ambiguous,
+  );
+  console.log(
+    "PASS Typora footnotes, repeated page numbering, existing definitions and ambiguity",
+  );
+  assert.equal(extractMarkdown(archive), originalMD);
   assert.throws(() => extractMarkdown(archive.subarray(12)));
   const unsafe = Buffer.from(
     "UEsDBBQAAAAIAFOslF26Gqd/BgAAAAQAAAASAAAAd2VpcmQvVW5yZWxhdGVkLm1ky80sTgYAUEsDBBQAAAAIAFOslF0/U62vIwAAAB4AAAAMAAAAdGVzdC9mdWxsLm1kAR4A4f8jIOS5puebrua1i+ivlQoK5Y6f5paHIM6xzrLOswpQSwMEFAAACAgAU6yUXXQf1qI/AAAARAAAABMAAAB0ZXN0L2ltYWdlcy/lm74ucG5n6wzwc+flkuJiYGDg9fRwCQLSjCDMwQIkt8rwMAEpbk8Xx5CKW8l//sszMDMzMbxf7DoTKMzg6ernss4poQkAUEsDBBQAAAAAAFOslF1Fb5jMEwAAABMAAAAPAAAAdGVzdC9ub3Rlcy5qc29uW3sibm90ZSI6IuiEmuazqCJ9XVBLAwQUAAAACABTrJRdgHqZ+wkAAAAHAAAADQAAAC4uL2VzY2FwZS5wbmfLzCtLzMlMAQBQSwECFAMUAAAACABTrJRduhqnfwYAAAAEAAAAEgAAAAAAAAAAAAAAgAEAAAAAd2VpcmQvVW5yZWxhdGVkLm1kUEsBAhQDFAAAAAgAU6yUXT9Tra8jAAAAHgAAAAwAAAAAAAAAAAAAAIABNgAAAHRlc3QvZnVsbC5tZFBLAQIUAxQAAAgIAFOslF10H9aiPwAAAEQAAAATAAAAAAAAAAAAAACAAYMAAAB0ZXN0L2ltYWdlcy/lm74ucG5nUEsBAhQDFAAAAAAAU6yUXUVvmMwTAAAAEwAAAA8AAAAAAAAAAAAAAIAB8wAAAHRlc3Qvbm90ZXMuanNvblBLAQIUAxQAAAAIAFOslF2Aepn7CQAAAAcAAAANAAAAAAAAAAAAAACAATMBAAAuLi9lc2NhcGUucG5nUEsFBgAAAAAFAAUAMwEAAGcBAAAAAA==",
@@ -418,8 +448,13 @@ async function testVersion5() {
       assert.equal(job, local.id);
       assert(local.local && local.exists && !local.batch && !local.keyId);
       assert.equal(fs.readFileSync(local.location, "utf8"), content);
-      assert(
-        fs.existsSync(path.join(path.dirname(local.location), "notes.json")),
+      assert.deepEqual(fs.readdirSync(path.dirname(local.location)).sort(), [
+        "full.md",
+        "images",
+      ]);
+      assert.deepEqual(
+        fs.readdirSync(path.join(path.dirname(local.location), "images")),
+        ["图.png"],
       );
       fs.unlinkSync(local.location);
       await h.act({ op: "refresh", id: job });
@@ -429,6 +464,53 @@ async function testVersion5() {
       assert(fs.existsSync(item.full));
       console.log(
         "PASS local MinerU ranges, custom path, archive checks, restart and offline removal",
+      );
+    }
+    {
+      const range = { start: 1, end: 300, mode: "local" };
+      const gate = Promise.withResolvers();
+      const pending = h.track(item, range, async (row) => {
+        await gate.promise;
+        return h.importLocal(item, range, archive, row);
+      });
+      const [live] = await h.act({ op: "list" });
+      assert(live.busy && h.working && live.local && live.state === "running");
+      assert.equal(
+        (await h.track(item, range, () => assert.fail())).job,
+        live.id,
+      );
+      await assert.rejects(h.act({ op: "delete", id: live.id }));
+      assert.equal(db.get("ocrJobs").length, 0);
+      gate.resolve();
+      assert.equal((await pending).job, live.id);
+      assert(!h.working);
+      await h.act({ op: "delete", id: live.id });
+      await h.track(item, range, async () => ({ issue: "models" }));
+      const [failed] = await h.act({ op: "list" });
+      assert(
+        !h.working &&
+          !failed.busy &&
+          failed.state === "failed" &&
+          failed.issue === "models",
+      );
+      await h.act({ op: "delete", id: failed.id });
+      const cloud = {
+        start: 1,
+        end: 5,
+        mode: "cloud",
+        token: "background-test",
+      };
+      const uploaded = await h.track(item, cloud, async (row) => ({
+        job: h.submit(item, cloud, "pending-1", row).id,
+      }));
+      assert(h.working);
+      assert(!JSON.stringify(db.get("ocrJobs")).includes(cloud.token));
+      await h.tick();
+      const [saved] = await h.act({ op: "list" });
+      assert(!h.working && saved.id === uploaded.job && saved.exists);
+      await h.act({ op: "delete", id: saved.id });
+      console.log(
+        "PASS background OCR tracking, deduplication, failure and cloud completion",
       );
     }
     const a = h.submit(item, { start: 1, end: 100, keyId: "a" }, "ab");
@@ -457,13 +539,11 @@ async function testVersion5() {
     for (const r of rows)
       assert.equal(fs.readFileSync(r.location, "utf8"), content);
     for (const r of rows) {
-      assert.equal(r.fileCount, 4);
-      assert.equal(
-        JSON.parse(
-          fs.readFileSync(path.join(path.dirname(r.location), "notes.json")),
-        )[0].note,
-        "脚注",
-      );
+      assert.equal(r.fileCount, 2);
+      assert.deepEqual(fs.readdirSync(path.dirname(r.location)).sort(), [
+        "full.md",
+        "images",
+      ]);
       assert.equal(
         fs.readFileSync(
           path.join(path.dirname(r.location), "images", "图.png"),
@@ -510,9 +590,9 @@ async function testVersion5() {
     assert.equal(opened, revealed);
     await assert.rejects(h.act({ op: "read", id: a.id }), /未知操作/);
     await h.act({ op: "delete", id: a.id });
-    assert(!fs.existsSync(path.dirname(path.dirname(opened))));
+    assert(!fs.existsSync(path.dirname(opened)));
     assert(fs.existsSync(path.join(other, "images", "图.png")));
-    assert(fs.existsSync(path.join(other, "notes.json")));
+    assert(fs.existsSync(path.join(other, "full.md")));
     assert.equal((await h.act({ op: "list" })).length, 1);
     await assert.rejects(
       h.act({ op: "recover", batch: "older-job", keyId: "a" }),
@@ -535,7 +615,7 @@ async function testVersion5() {
     const bundle = (await h.act({ op: "list" })).find(
       (x) => x.id === legacy.id,
     );
-    assert.equal(bundle.fileCount, 4);
+    assert.equal(bundle.fileCount, 2);
     assert.equal(fs.readFileSync(bundle.location, "utf8"), content);
     const manual = path.join(path.dirname(bundle.location), "私人笔记.md");
     fs.writeFileSync(manual, "保留");
