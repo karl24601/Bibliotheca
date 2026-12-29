@@ -98,15 +98,30 @@ setImmediate(async () => {
         ["Bibliotheca", "编辑", "窗口"],
       );
       assert.deepEqual(
-        menu.map((m) => m.submenu.filter((i) => i.role).map((i) => i.label)),
+        menu.map((m) =>
+          m.submenu
+            .filter((i) => i.visible !== false && i.type !== "separator")
+            .map((i) => i.label),
+        ),
         [
           ["关于", "退出"],
           ["撤销", "重做", "剪切", "复制", "粘贴", "全选"],
-          ["原大小", "放大", "缩小", "全屏", "最小化", "关闭"],
+          ["放大", "缩小", "全屏", "最小化", "原大小"],
         ],
       );
-      for (const i of menu.flatMap((m) => m.submenu))
-        assert(i.type === "separator" || i.role === "about" || i.accelerator);
+      const items = menu[2].submenu;
+      assert(!items.some((i) => i.role === "togglefullscreen"));
+      assert.deepEqual(
+        items.filter((i) => i.role).map((i) => i.role),
+        ["zoomIn", "zoomOut", "minimize", "resetZoom", "close"],
+      );
+      assert(items.find((i) => i.role === "close").acceleratorWorksWhenHidden);
+      const actions = [];
+      electron.Menu.sendActionToFirstResponder = (action) =>
+        actions.push(action);
+      assert.equal(items[2].accelerator, "Control+Command+F");
+      items[2].click();
+      assert.deepEqual(actions, ["toggleFullScreen:"]);
     }
     assert.equal(
       paths.userData,
