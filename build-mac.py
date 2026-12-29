@@ -1,7 +1,6 @@
-"""Run with Python 3 + Pillow, rcodesign 0.29 on PATH, Node 24, unzip and zip."""
+"""Run with Python 3, rcodesign 0.29 on PATH, Node 24, unzip and zip."""
 import hashlib,plistlib,shutil,subprocess,sys,struct,os
 from pathlib import Path
-from PIL import Image
 def run(*args,**kw): subprocess.run(args,check=True,**kw)
 base=Path.cwd()
 runtime=Path(sys.argv[1]).resolve()
@@ -25,7 +24,7 @@ d.update(CFBundleName='Bibliotheca',CFBundleDisplayName='Bibliotheca',CFBundleId
 for key in ['NSDesktopFolderUsageDescription','NSDocumentsFolderUsageDescription','NSDownloadsFolderUsageDescription','NSNetworkVolumesUsageDescription','NSRemovableVolumesUsageDescription']:
  d[key]='访问您选择的书库、文献附件、导入导出和备份文件。'
 info.write_bytes(plistlib.dumps(d))
-Image.open('src/icon.png').save(r/'electron.icns',format='ICNS')
+shutil.copyfile('src/macOS.icns',r/d['CFBundleIconFile'])
 for f in ['MCP.md','third-party-notices.txt','MAC.md','LICENSE']:
  shutil.copyfile(f,out/('LICENSE-Bibliotheca.txt' if f=='LICENSE' else f))
 for helper in (c/'Frameworks').glob('*.app'):
