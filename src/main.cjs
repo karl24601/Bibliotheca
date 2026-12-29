@@ -301,6 +301,7 @@ function installHandlers() {
     }
     return files.scan(action === "disconnect" ? "" : undefined);
   });
+  onSync("ocrDefault", minerSettings.defaultMode);
   let selectedTool = "";
   handle("mineru", async (p) => {
     if (p.op === "get")

@@ -829,6 +829,22 @@ label {
   gap: 7px;
   min-width: 0;
 }
+.ocrMode {
+  display: grid;
+  gap: 7px;
+}
+.ocrDefault {
+  font-size: 0.81rem;
+  color: var(--muted);
+}
+.ocrDefault:enabled:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ocrDefault:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
 label.row {
   flex-direction: row;
 }

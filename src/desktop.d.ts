@@ -34,6 +34,7 @@ interface Window {
     save(d: any): boolean;
     recent(ids: string[]): boolean;
     resetExample(sample: any): boolean;
+    ocrDefault(mode?: "local" | "cloud"): "local" | "cloud";
     mineru(p: { op: "get" }): Promise<{ file: string; auto: string }>;
     mineru(p: { op: "pick" }): Promise<string | null>;
     mineru(p: { op: "save"; file: string }): Promise<boolean>;

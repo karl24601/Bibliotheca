@@ -192,23 +192,27 @@ async function parse(custom, pdf, range, signal, save) {
 function settings(folder) {
   const io = require("node:fs");
   const config = path.join(folder, "MinerU.json");
-  function read() {
+  function preferences() {
     try {
       const raw = JSON.parse(io.readFileSync(config, "utf8"));
-      return typeof raw.file === "string" && path.isAbsolute(raw.file)
-        ? raw.file
-        : "";
+      return {
+        file:
+          typeof raw.file === "string" && path.isAbsolute(raw.file)
+            ? raw.file
+            : "",
+        mode: raw.mode === "local" ? "local" : "cloud",
+      };
     } catch {
-      return "";
+      return { file: "", mode: "cloud" };
     }
   }
-  function save(file) {
+  function save(file, mode = preferences().mode) {
     if (typeof file !== "string" || (file && !path.isAbsolute(file)))
       throw problem("missing");
-    if (!file) return io.rmSync(config, { force: true });
+    if (!file && mode === "cloud") return io.rmSync(config, { force: true });
     const stage = config + "." + require("node:crypto").randomUUID();
     try {
-      io.writeFileSync(stage, JSON.stringify({ file }), {
+      io.writeFileSync(stage, JSON.stringify({ file, mode }), {
         flag: "wx",
         mode: 0o600,
         flush: true,
@@ -218,6 +222,13 @@ function settings(folder) {
       io.rmSync(stage, { force: true });
     }
   }
-  return { read, save };
+  function defaultMode(mode) {
+    const current = preferences();
+    if (mode === undefined) return current.mode;
+    if (mode !== "local" && mode !== "cloud") throw problem("invalid");
+    if (current.mode !== mode) save(current.file, mode);
+    return mode;
+  }
+  return { read: () => preferences().file, save, defaultMode };
 }
 module.exports = { detect, findTool, parse, codeOf, pages, settings };

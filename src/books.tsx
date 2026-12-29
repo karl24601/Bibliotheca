@@ -999,7 +999,10 @@ function OCR({
   close: () => void;
   history: (warning?: string) => void;
 }) {
-  const [local, setLocal] = useState(false),
+  const [defaultLocal, setDefaultLocal] = useState(
+      () => window.desktop.ocrDefault() === "local",
+    ),
+    [local, setLocal] = useState(defaultLocal),
     [keys, show] = useState<Key[]>([]),
     [keyId, select] = useState(""),
     [token, set] = useState(""),
@@ -1084,9 +1087,30 @@ function OCR({
     <Modal title="MinerU OCR" close={close}>
       <div className="body stack">
         <p>{file.name}</p>
-        <label>
-          选择解析方式
+        <div className="ocrMode">
+          <div className="between">
+            <label htmlFor="ocrMode">选择解析方式</label>
+            <button
+              type="button"
+              className="ocrDefault"
+              disabled={busy || defaultLocal === local}
+              aria-pressed={defaultLocal === local}
+              onClick={() => {
+                try {
+                  setDefaultLocal(
+                    window.desktop.ocrDefault(local ? "local" : "cloud") ===
+                      "local",
+                  );
+                } catch (e) {
+                  note(clean(e));
+                }
+              }}
+            >
+              设为默认
+            </button>
+          </div>
           <select
+            id="ocrMode"
             value={local ? "local" : "cloud"}
             disabled={busy}
             onChange={(e) => {
@@ -1098,7 +1122,7 @@ function OCR({
             <option value="cloud">在线解析</option>
             <option value="local">本地解析</option>
           </select>
-        </label>
+        </div>
         {!local && keys.length > 0 && (
           <label>
             选择密钥
@@ -1184,13 +1208,7 @@ function OCR({
           关闭
         </button>
         <button className="btn primary" disabled={disabled} onClick={run}>
-          {local
-            ? busy
-              ? states.running + "…"
-              : "本地解析"
-            : busy
-              ? "请求中…"
-              : "上传并识别"}
+          {busy ? (local ? states.running + "…" : "请求中…") : "解析"}
         </button>
       </footer>
     </Modal>

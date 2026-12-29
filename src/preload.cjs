@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("desktop", {
   save: sync("save"),
   recent: sync("recent"),
   resetExample: sync("resetExample"),
+  ocrDefault: sync("ocrDefault"),
   mineru: call("mineru"),
   recognition: call("recognition"),
   smart: call("smart"),
