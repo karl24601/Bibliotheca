@@ -11,7 +11,7 @@ Bibliotheca 是一款面向人文社科研究的桌面文献管理软件。你�
 | 系统 | 下载 | 安装 |
 | --- | --- | --- |
 | Windows 10 / 11 x64 | [Windows 便携版](https://github.com/karl24601/Bibliotheca/releases/download/v1.0.0/Bibliotheca-1.0.0-Windows-x64.zip) | 把整个 ZIP 解压到有写入权限的目录，打开 `Bibliotheca.exe`。 |
-| macOS 13 及以上，Apple Silicon | [Mac 版](https://github.com/karl24601/Bibliotheca/releases/download/v1.0.0/Bibliotheca-1.0.0-macOS-arm64-Icon.zip) | 解压后将 `Bibliotheca.app` 拖入“应用程序”。[查看 Mac 使用说明](MAC.md) |
+| macOS 13 及以上，Apple Silicon | [Mac 版](https://github.com/karl24601/Bibliotheca/releases/download/v1.0.0/Bibliotheca-1.0.0-macOS-arm64.zip) | 解压后将 `Bibliotheca.app` 拖入“应用程序”。[查看 Mac 使用说明](MAC.md) |
 
 Mac 也可以通过 [Homebrew](https://github.com/karl24601/homebrew-tap) 安装。
 
