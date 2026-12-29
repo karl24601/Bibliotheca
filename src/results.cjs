@@ -51,8 +51,7 @@ function unpack(zip, dir) {
   let p = directory,
     total = 0,
     entry = "",
-    md = "",
-    extra = false;
+    md = "";
   const seen = new Set(),
     files = [];
   function store(name, bytes) {
@@ -78,11 +77,10 @@ function unpack(zip, dir) {
     if (seen.has(key)) fail();
     seen.add(key);
     if (
-      !/\.(?:md|markdown|png|jpe?g|jpe|webp|avif|bmp|gif|tiff?|svg|jp2|json|jsonl|pdf|csv|tsv|txt|xml|yaml|yml|html?|tex)$/i.test(
+      !/\.(?:md|markdown|png|jpe?g|jpe|webp|avif|bmp|gif|tiff?|svg|jp2|json)$/i.test(
         name,
       )
     ) {
-      extra = true;
       continue;
     }
     const method = zip.readUInt16LE(idx + 10),
@@ -116,7 +114,6 @@ function unpack(zip, dir) {
     store(name, bytes);
   }
   if (!entry) fail();
-  if (extra) store("MinerU-original.zip", zip);
   return { entry, files, md };
 }
 function extractMarkdown(zip) {
@@ -145,6 +142,7 @@ function results({ db, folder, demo, service, secret, shell }) {
   const base = path.join(folder, "OCR", demo ? "Example" : "Personal");
   const cache = new Map(),
     inflight = new Map(),
+    pending = new Map(),
     jobs = () => db.get("ocrJobs", []);
   const write = (rows) => db.set("ocrJobs", rows);
   let active = true;
@@ -184,23 +182,15 @@ function results({ db, folder, demo, service, secret, shell }) {
     fs.mkdirSync(base, { recursive: true });
     const stage = fs.mkdtempSync(path.join(base, ".saving-"));
     try {
-      const { entry, files, md } = unpack(zip, stage);
-      if (j.local) {
-        if (!md.trim()) fail();
-        for (const name of files) {
-          if (
-            /(?:^|\/)(?:structured_content|middle_json|content_list|middle)\.json$/i.test(
-              name,
-            )
-          ) {
-            const parsed = JSON.parse(
-              fs.readFileSync(path.join(stage, name), "utf8"),
-            );
-            if (!parsed || typeof parsed !== "object") fail();
-          }
-        }
-      }
-      if (!fs.existsSync(target)) fs.renameSync(stage, target);
+      const unpacked = unpack(zip, stage);
+      if (!unpacked.md.trim()) fail();
+      const output = fs.mkdtempSync(path.join(stage, ".reading-"));
+      const { entry, files } = require("./reading.cjs").reading(
+        unpacked,
+        stage,
+        output,
+      );
+      if (!fs.existsSync(target)) fs.renameSync(output, target);
       else {
         // Re-query a task with missing files without overwriting user edits.
         for (const name of files) {
@@ -208,7 +198,7 @@ function results({ db, folder, demo, service, secret, shell }) {
           fs.mkdirSync(path.dirname(dest), { recursive: true });
           if (!fs.existsSync(dest))
             fs.copyFileSync(
-              path.join(stage, name),
+              path.join(output, name),
               dest,
               fs.constants.COPYFILE_EXCL,
             );
@@ -350,46 +340,72 @@ function results({ db, folder, demo, service, secret, shell }) {
         throw e;
       }
   }
-  function submit(item, params, batch) {
-    if (!active || typeof batch !== "string" || !/^[A-Za-z0-9_-]+$/.test(batch))
-      throw Error("Request ID 无效，请检查任务。");
-    const id = randomUUID(),
-      created = Date.now();
-    const file = resultName(item.name, params, id);
-    const job = {
-      id,
-      batch,
-      source: item.full,
-      identity: identity(item),
-      name: item.name,
-      start: params.start,
-      end: params.end,
-      created,
-      keyId: params.keyId || "",
-      file,
-      state: "pending",
-      message: "",
-    };
-    write([job, ...jobs()]);
-    if (!job.keyId && params.token) cache.set(id, params.token);
-    return job;
-  }
-  function importLocal(item, range, zip) {
-    if (!active) throw Error("书库已切换。");
+  function ticket(item, range) {
     const id = randomUUID();
-    const job = {
+    return {
       id,
-      local: true,
       source: item.full,
       name: item.name,
       identity: identity(item),
       start: range.start,
       end: range.end,
       created: Date.now(),
-      state: "done",
       file: resultName(item.name, range, id),
+    };
+  }
+  // Only persist a local job once settled. A killed process cannot leave a
+  // phantom running row, and input credentials never become part of the ticket.
+  async function track(item, range, run) {
+    const local = range.mode === "local";
+    for (const job of pending.values()) {
+      if (
+        job.source === item.full &&
+        job.local === local &&
+        job.start === range.start &&
+        job.end === range.end
+      )
+        return { job: job.id };
+    }
+    const row = { ...ticket(item, range), local, state: "running" };
+    pending.set(row.id, row);
+    let response;
+    try {
+      response = await run(row);
+      return response;
+    } finally {
+      pending.delete(row.id);
+      if (active && !response?.job) {
+        write([
+          {
+            ...row,
+            state: "failed",
+            issue: response?.issue,
+            message: local ? "" : response?.error || "",
+            finished: Date.now(),
+          },
+          ...jobs(),
+        ]);
+      }
+    }
+  }
+  function submit(item, params, batch, row = ticket(item, params)) {
+    if (!active || typeof batch !== "string" || !/^[A-Za-z0-9_-]+$/.test(batch))
+      throw Error("Request ID 无效，请检查任务。");
+    const job = {
+      ...row,
+      batch,
+      keyId: params.keyId || "",
+      state: "pending",
       message: "",
     };
+    write([job, ...jobs()]);
+    if (!job.keyId && params.token) cache.set(job.id, params.token);
+    return job;
+  }
+  function importLocal(item, range, zip, row = ticket(item, range)) {
+    if (!active) throw Error("书库已切换。");
+    const job = { ...row, local: true, state: "done", message: "" };
+    const { id } = job;
     job.bundle = storeResult(job, zip);
     job.finished = Date.now();
     try {
@@ -401,7 +417,7 @@ function results({ db, folder, demo, service, secret, shell }) {
     return { job: id };
   }
   async function poll(j, token, keyId, supplemental = false) {
-    if (j.local) return;
+    if (!j.batch || j.local) return;
     if (inflight.has(j.id)) return inflight.get(j.id);
     const task = (async () => {
       try {
@@ -466,7 +482,10 @@ function results({ db, folder, demo, service, secret, shell }) {
     }
   }
   function list(source) {
-    return jobs()
+    return [
+      ...Array.from(pending.values()).reverse(),
+      ...jobs().filter((j) => !pending.has(j.id)),
+    ]
       .filter((j) => !source || j.source === source)
       .map(({ bundle, ...job }) => {
         const j = { ...job, bundle };
@@ -474,7 +493,7 @@ function results({ db, folder, demo, service, secret, shell }) {
           ...job,
           fileCount: bundle?.files.length,
           location: file(j),
-          busy: inflight.has(j.id),
+          busy: pending.has(j.id) || inflight.has(j.id),
           exists: j.state === "done" && onDisk(j),
         };
       });
@@ -487,6 +506,8 @@ function results({ db, folder, demo, service, secret, shell }) {
       if (err) throw Error(err);
       return;
     }
+    if (pending.has(p.id) || (p.op === "delete" && inflight.has(p.id)))
+      throw Error("请等待文件任务结束");
     const j = jobs().find((j) => j.id === p.id);
     if (!j) throw Error("未找到识别任务。");
     if (p.op === "attachments") {
@@ -514,14 +535,11 @@ function results({ db, folder, demo, service, secret, shell }) {
     }
     throw Error("未知操作");
   }
+  const needsPoll = (j) =>
+    !!j.batch && !j.local && !["done", "retry", "failed"].includes(j.state);
   async function tick() {
     if (!active) return;
-    const queue = jobs().filter(
-      (j) =>
-        !j.local &&
-        !["done", "retry", "failed"].includes(j.state) &&
-        !inflight.has(j.id),
-    );
+    const queue = jobs().filter((j) => needsPoll(j) && !inflight.has(j.id));
     for (const j of queue) {
       if (!active) return;
       if (onDisk(j)) update(j.id, { state: "done", message: "" });
@@ -533,6 +551,13 @@ function results({ db, folder, demo, service, secret, shell }) {
   timer.unref();
   return {
     act,
+    track,
+    get working() {
+      return (
+        active &&
+        (pending.size > 0 || inflight.size > 0 || jobs().some(needsPoll))
+      );
+    },
     submit,
     importLocal,
     syncSources,

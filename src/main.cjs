@@ -24,7 +24,8 @@ const folder = mac
   ? path.join(app.getPath("appData"), "Bibliotheca", "Data")
   : path.join(path.dirname(process.execPath), "Data");
 const minerSettings = mineru.settings(folder);
-let localParse;
+let ocrRequests = 0,
+  localParse = false;
 const zoteroVault = require("./vault.cjs").zoteroVault(safeStorage, folder);
 const cloud = require("./backup.cjs").cloudBackups({
   folder,
@@ -84,7 +85,7 @@ function bindLibrary() {
   aiVault = require("./vault.cjs").aiVault(safeStorage, db);
 }
 function selectLibrary(row) {
-  if (localParse || files?.busy || cloud.busy)
+  if (ocrRequests || files?.busy || cloud.busy)
     throw Error("请等待文件任务结束");
   if (activeLibrary?.id === row.id) return false;
   const next = libraryIndex.open(row);
@@ -125,7 +126,7 @@ function checkExternal() {
     .catch((e) => console.error("网络备份失败", e.message));
 }
 async function deleteLibrary({ id, filename }) {
-  if (localParse || deletingLibrary || files?.busy || cloud.busy)
+  if (ocrRequests || deletingLibrary || files?.busy || cloud.busy)
     throw Error("请等待文件任务结束");
   const row = libraryIndex.known(id);
   if (row.filename !== filename) throw Error("文献库已改变，请重新选择。");
@@ -248,7 +249,7 @@ function installHandlers() {
     return true;
   });
   onSync("resetExample", (sample) => {
-    if (localParse || files.busy) throw Error("请等待文件任务结束");
+    if (ocrRequests || files.busy) throw Error("请等待文件任务结束");
     if (!demo) throw Error("当前文献库不是示例文献库。");
     db.reset(sample);
     historyStore.close();
@@ -266,7 +267,7 @@ function installHandlers() {
     return changed;
   });
   handle("openLibrary", async ({ name }) => {
-    if (localParse || files.busy) throw Error("请等待文件任务结束");
+    if (ocrRequests || files.busy) throw Error("请等待文件任务结束");
     let row;
     if (typeof name === "string") row = libraryIndex.create(name);
     else {
@@ -483,7 +484,7 @@ function installHandlers() {
   handle("smart", async () => files.smart());
   handle("match", ({ id, edition }) => files.match(id, edition));
   handle("rename", (rows) => {
-    if (localParse) throw Error("请等待文件任务结束");
+    if (ocrRequests) throw Error("请等待文件任务结束");
     return files.rename(rows);
   });
   handle("open", async ({ id, reveal }) => {
@@ -589,88 +590,95 @@ function installHandlers() {
         key,
       });
     }
-    if (action === "ocr" && params.batch) throw Error("请从识别结果查询任务。");
     if (action === "ocr") {
-      // A local request must never enter the authentication or upload path.
-      if (params.mode !== "local" && params.mode !== "cloud")
-        return { issue: "failed" };
-      if (params.mode === "local") {
-        if (localParse || files.busy) throw Error("请等待文件任务结束");
-        const controller = new AbortController();
-        localParse = controller;
-        try {
-          const item = await files.getItem(params.id);
-          if (!/\.pdf$/i.test(item.name) || history !== historyStore)
-            return { issue: "failed" };
-          return await mineru.parse(
-            minerSettings.read(),
-            item.full,
-            params,
-            controller.signal,
-            (zip) => history.importLocal(item, params, zip),
-          );
-        } catch (err) {
-          return { issue: mineru.codeOf(err) };
-        } finally {
-          localParse = undefined;
-        }
+      // Cover even the first async file lookup if the last window closes.
+      ocrRequests++;
+      try {
+        return await recognize(history, params);
+      } finally {
+        ocrRequests--;
       }
-    }
-    if (action === "ocr" && params.keyId) {
-      const current = db;
-      params = {
-        ...params,
-        token: await require("./vault.cjs")
-          .vault(safeStorage, db)
-          .secret(params.keyId),
-      };
-      if (db !== current) throw Error("书库已切换");
-    }
-    if (action === "ocr" && !params.batch) {
-      if (
-        !Number.isInteger(params.start) ||
-        !Number.isInteger(params.end) ||
-        params.start < 1 ||
-        params.end < params.start ||
-        params.end - params.start >= 200
-      )
-        throw Error("起止页无效，每次最多 200 页。");
-      const item = await files.getItem(params.id);
-      if (!/\.pdf$/i.test(item.name)) throw Error("仅支持 PDF 文件。");
-      const bytes = await fs.openAsBlob(item.full);
-      if (bytes.size > net.ocrMaxBytes) return { error: net.ocrSizeMessage };
-      if (history !== historyStore) throw Error("书库已切换。");
-      const vault = require("./vault.cjs").vault(safeStorage, db);
-      const response = await net.service(action, { ...params, bytes });
-      if (response.error || !response.id) return response;
-      if (history !== historyStore) throw Error("书库已切换。");
-      let warning;
-      if (!params.keyId && params.token) {
-        try {
-          params.keyId = await vault.remember(params.token);
-        } catch {
-          // The upload succeeded. Keep the job retrievable without a second upload.
-          warning = "已提交识别，但密钥未能自动保存。请在 OCR 设置中重新保存。";
-        }
-      }
-      if (history !== historyStore) throw Error("书库已切换。");
-      const row = history.submit(item, params, response.id);
-      return { id: response.id, job: row.id, warning };
     }
     return net.service(action, params, (url, options) =>
       session.defaultSession.fetch(url, options),
     );
   });
 }
-async function boot() {
-  libraryIndex = require("./libraries.cjs").libraries(folder);
-  openDefault();
+async function recognize(history, params) {
+  if (params.batch) throw Error("请从识别结果查询任务。");
+  if (params.mode !== "local" && params.mode !== "cloud")
+    return { issue: "failed" };
+  const item = await files.getItem(params.id);
+  if (history !== historyStore) throw Error("书库已切换。");
+  if (!/\.pdf$/i.test(item.name)) throw Error("仅支持 PDF 文件。");
+  // Local work never enters the authentication or upload path.
+  if (params.mode === "local") {
+    return history.track(item, params, async (row) => {
+      if (localParse || files.busy) throw Error("请等待文件任务结束");
+      localParse = true;
+      try {
+        return await mineru.parse(
+          minerSettings.read(),
+          item.full,
+          params,
+          undefined,
+          (zip) => history.importLocal(item, params, zip, row),
+        );
+      } catch (err) {
+        return { issue: mineru.codeOf(err) };
+      } finally {
+        localParse = false;
+      }
+    });
+  }
+  if (
+    !Number.isInteger(params.start) ||
+    !Number.isInteger(params.end) ||
+    params.start < 1 ||
+    params.end < params.start ||
+    params.end - params.start >= 200
+  )
+    throw Error("起止页无效，每次最多 200 页。");
+  return history.track(item, params, async (row) => {
+    const vault = require("./vault.cjs").vault(safeStorage, db);
+    if (params.keyId)
+      params = { ...params, token: await vault.secret(params.keyId) };
+    const bytes = await fs.openAsBlob(item.full);
+    if (bytes.size > net.ocrMaxBytes) return { error: net.ocrSizeMessage };
+    if (history !== historyStore) throw Error("书库已切换。");
+
+    const response = await net.service("ocr", { ...params, bytes });
+    if (response.error || !response.id) return response;
+    if (history !== historyStore) throw Error("书库已切换。");
+    let warning;
+    if (!params.keyId && params.token) {
+      try {
+        params.keyId = await vault.remember(params.token);
+      } catch {
+        // The upload succeeded. Keep the job retrievable without a second upload.
+        warning = "已提交识别，但密钥未能自动保存。请在 OCR 设置中重新保存。";
+      }
+    }
+    if (history !== historyStore) throw Error("书库已切换。");
+    history.submit(item, params, response.id, row);
+    return { id: response.id, job: row.id, warning };
+  });
+}
+let quitting = false,
+  background = null;
+const recognizing = () => ocrRequests > 0 || historyStore?.working;
+function startBackups() {
   backupTimer = setInterval(() => {
     if (deletingLibrary) return;
     checkExternal();
     libraryIndex.personal?.runBackups();
     if (db !== libraryIndex.personal && !demo) db.runBackups();
   }, 60000);
+}
+async function boot() {
+  libraryIndex = require("./libraries.cjs").libraries(folder);
+  openDefault();
+  startBackups();
   installHandlers();
   Menu.setApplicationMenu(
     mac
@@ -724,6 +732,13 @@ async function boot() {
   session.defaultSession.setPermissionRequestHandler((_, __, cb) => cb(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.on("will-download", (e) => e.preventDefault());
+  if (mac) app.on("activate", reopen);
+  app.on("before-quit", () => {
+    quitting = true;
+  });
+  return createWindow();
+}
+async function createWindow() {
   const win = (windowMain = new BrowserWindow({
     title: mac ? "Bibliotheca" : "Bibliotheca 1.0.0",
     width: 1400,
@@ -787,29 +802,19 @@ async function boot() {
         : [];
     if (opts.length) Menu.buildFromTemplate(opts).popup({ window: win });
   });
-  let quitting = false;
-  if (mac) {
-    win.on("page-title-updated", (event) => event.preventDefault());
-    app.on("before-quit", () => {
-      quitting = true;
-    });
-    app.on("activate", () => {
-      if (!win.isDestroyed()) {
-        if (win.isMinimized()) win.restore();
-        win.show();
-        win.focus();
-      }
-    });
-  }
+  if (mac) win.on("page-title-updated", (event) => event.preventDefault());
+  win.once("closed", () => {
+    if (windowMain === win) windowMain = null;
+  });
   win.on("close", (e) => {
-    if (localParse || files.busy || deletingLibrary) {
+    if (files.busy || deletingLibrary) {
       quitting = false;
       e.preventDefault();
       dialog.showMessageBox(win, {
         message: "正在处理图书文件，完成后可关闭窗口。",
         buttons: ["确定"],
       });
-    } else if (mac && !quitting) {
+    } else if (mac && !quitting && !recognizing()) {
       e.preventDefault();
       win.hide();
     }
@@ -817,15 +822,50 @@ async function boot() {
   win.once("ready-to-show", () => win.show());
   await win.loadFile(index);
 }
+function reopen() {
+  if (!db) return;
+  quitting = false;
+  if (background) {
+    clearTimeout(background.timer);
+    background = null;
+    startBackups();
+    if (mac) void app.dock?.show();
+  }
+  if (!windowMain || windowMain.isDestroyed()) {
+    void createWindow().catch((e) =>
+      dialog.showErrorBox("Bibliotheca 无法启动", e.message),
+    );
+    return;
+  }
+  if (windowMain.isMinimized()) windowMain.restore();
+  windowMain.show();
+  windowMain.focus();
+}
+// Keep the main process, database and OCR timer alive without a renderer.
+// Reopening invalidates the previous shutdown, including during async flushes.
+function finishWhenIdle() {
+  if (background) return;
+  const session = (background = {});
+  mcp.stop();
+  analysis?.abort();
+  clearInterval(backupTimer);
+  cloud.cancel();
+  if (mac && recognizing()) app.dock?.hide();
+  function check() {
+    if (background !== session) return;
+    if (recognizing()) session.timer = setTimeout(check, 500);
+    else app.quit();
+  }
+  void Promise.allSettled([
+    zoteroVault.flush(),
+    aiVault?.flush(),
+    cloud.flush(),
+  ]).then(check);
+}
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (windowMain) {
-      if (windowMain.isMinimized()) windowMain.restore();
-      windowMain.focus();
-    }
-  });
+  app.on("second-instance", reopen);
   app
     .whenReady()
     .then(boot)
@@ -836,20 +876,19 @@ if (!app.requestSingleInstanceLock()) {
       );
       app.quit();
     });
-  app.on("window-all-closed", () => {
-    mcp.stop();
-    cloud.cancel();
-    void Promise.all([
-      zoteroVault.flush(),
-      aiVault?.flush(),
-      cloud.flush(),
-    ]).then(() => app.quit());
-  });
-  app.on("will-quit", () => {
+  app.on("window-all-closed", finishWhenIdle);
+  // Explicit Quit (including Cmd-Q) can skip window-all-closed.
+  app.on("will-quit", (event) => {
+    if (recognizing()) {
+      event.preventDefault();
+      finishWhenIdle();
+      return;
+    }
+    clearTimeout(background?.timer);
+    background = null;
     mcp.stop();
     analysis?.abort();
     clearInterval(backupTimer);
-    localParse?.abort();
     historyStore?.close();
     if (db !== libraryIndex?.personal) db?.close();
     libraryIndex?.personal?.close();

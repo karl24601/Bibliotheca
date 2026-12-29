@@ -1,5 +1,5 @@
 import { ocrMaxBytes, ocrSizeMessage } from "./ocr";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import {
   FolderOpen,
   X,
@@ -985,7 +985,11 @@ export function FileSettings(
     </Modal>
   );
 }
-const configError = "本地解析失败，请检查 MinerU 配置。";
+function localError(issue?: string) {
+  return ["missing", "version", "models"].includes(issue || "")
+    ? "本地解析失败，请检查 MinerU 配置。"
+    : states.failed;
+}
 function OCR({
   file,
   close,
@@ -1038,6 +1042,14 @@ function OCR({
     badEnd ||
     !valid ||
     (!local && (tooLarge || (!keyId && !token.trim())));
+  // A completed task must not open a dialog over the user's next activity.
+  const attached = useRef(true);
+  useLayoutEffect(() => {
+    attached.current = true;
+    return () => {
+      attached.current = false;
+    };
+  }, []);
   async function run() {
     if (disabled) return;
     wait(true);
@@ -1054,13 +1066,12 @@ function OCR({
             : { mode: "cloud", keyId, token: keyId ? "" : token.trim() }),
         },
       });
+      if (!attached.current) return;
       if (j.job) history(j.warning);
       else
         note(
           local
-            ? ["missing", "version", "models"].includes(j.issue)
-              ? configError
-              : states.failed
+            ? localError(j.issue)
             : j.error || "未收到 Request ID，请检查服务状态。",
         );
     } catch (e) {
@@ -1070,7 +1081,7 @@ function OCR({
     }
   }
   return (
-    <Modal title="MinerU OCR" close={() => !busy && close()}>
+    <Modal title="MinerU OCR" close={close}>
       <div className="body stack">
         <p>{file.name}</p>
         <label>
@@ -1164,12 +1175,12 @@ function OCR({
         {msg && msg !== ocrSizeMessage && <div className="hint">{msg}</div>}
       </div>
       <footer>
-        <button className="link" disabled={busy} onClick={() => history()}>
+        <button className="link" onClick={() => history()}>
           <History />
           识别结果
         </button>
         <div className="spacer" />
-        <button className="btn" disabled={busy} onClick={close}>
+        <button className="btn" onClick={close}>
           关闭
         </button>
         <button className="btn primary" disabled={disabled} onClick={run}>
@@ -1191,6 +1202,7 @@ type Job = {
   name: string;
   local?: boolean;
   batch?: string;
+  issue?: string;
   state: string;
   start: number;
   end: number | null;
@@ -1250,7 +1262,9 @@ function ResultHistory({
       !confirm(
         row?.exists || row?.fileCount
           ? "删除本次识别的 Markdown、附件和任务记录？原 PDF 会保留。"
-          : "删除本地任务记录？此操作不会取消已提交的云端任务。",
+          : !row?.batch
+            ? "删除本地任务记录？"
+            : "删除本地任务记录？此操作不会取消已提交的云端任务。",
       )
     )
       return;
@@ -1313,7 +1327,7 @@ function ResultHistory({
         )}
         {rows.some(
           (r) =>
-            !r.local &&
+            r.batch &&
             (r.state === "retry" ||
               (r.state === "done" && (!r.exists || !r.fileCount))),
         ) && (
@@ -1371,7 +1385,11 @@ function ResultHistory({
             <small>{new Date(r.created).toLocaleString("zh-CN")}</small>
             {r.exists ? (
               <p className="word">{r.location}</p>
-            ) : r.local ? null : (
+            ) : !r.batch ? (
+              r.state === "failed" && (r.local || r.message) ? (
+                <p>{r.local ? localError(r.issue) : r.message}</p>
+              ) : null
+            ) : (
               <>
                 <small className="word">Request ID: {r.batch}</small>
                 <p>{r.message}</p>
@@ -1394,7 +1412,7 @@ function ResultHistory({
                     <FolderSearch />
                     打开路径
                   </button>
-                  {!r.local && !r.fileCount && (
+                  {r.batch && !r.fileCount && (
                     <button
                       className="btn smallBtn"
                       disabled={!!pending || r.busy}
@@ -1405,7 +1423,7 @@ function ResultHistory({
                     </button>
                   )}
                 </>
-              ) : r.local ? null : (
+              ) : !r.batch ? null : (
                 <button
                   className="btn smallBtn"
                   onClick={() => action("refresh", r)}
