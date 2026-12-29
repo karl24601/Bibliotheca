@@ -387,6 +387,50 @@ async function testVersion5() {
       full: path.join(booksDir, "本地图书.pdf"),
     };
     fs.writeFileSync(item.full, "pdf");
+    {
+      const cli = require("./build/app/mineru.cjs");
+      assert.equal(cli.pages({ start: 1, end: null }), "all");
+      assert.equal(cli.pages({ start: 8, end: null }), "8-r1");
+      assert.equal(cli.pages({ start: 10, end: 10 }), "10");
+      assert.equal(cli.pages({ start: 2, end: 350 }), "2-350");
+      for (const [start, end] of [
+        [0, 2],
+        [2, 1],
+        [3, 3.5],
+        [1, NaN],
+        [1, undefined],
+      ]) {
+        assert.throws(() => cli.pages({ start, end }), { mineru: "pages" });
+      }
+      const tool = path.join(folder, "未安装 工具", "mineru-kit");
+      const preference = cli.settings(folder);
+      assert.equal(preference.read(), "");
+      preference.save(tool);
+      assert.equal(cli.settings(folder).read(), tool);
+      await assert.rejects(cli.detect(tool), { mineru: "missing" });
+      preference.save("");
+      const range = { start: 1, end: null };
+      assert.throws(() => h.importLocal(item, range, unsafe));
+      const { job } = h.importLocal(item, range, archive);
+      h.close();
+      h = start();
+      const [local] = await h.act({ op: "list", source: item.full });
+      assert.equal(job, local.id);
+      assert(local.local && local.exists && !local.batch && !local.keyId);
+      assert.equal(fs.readFileSync(local.location, "utf8"), content);
+      assert(
+        fs.existsSync(path.join(path.dirname(local.location), "notes.json")),
+      );
+      fs.unlinkSync(local.location);
+      await h.act({ op: "refresh", id: job });
+      assert(!(await h.act({ op: "list" }))[0].exists);
+      await h.act({ op: "delete", id: job });
+      assert.equal((await h.act({ op: "list" })).length, 0);
+      assert(fs.existsSync(item.full));
+      console.log(
+        "PASS local MinerU ranges, custom path, archive checks, restart and offline removal",
+      );
+    }
     const a = h.submit(item, { start: 1, end: 100, keyId: "a" }, "ab");
     const b = h.submit(
       item,

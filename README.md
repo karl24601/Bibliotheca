@@ -39,6 +39,7 @@ brew install --cask karl24601/tap/bibliotheca
 
 - **Zotero API**：登录 [Zotero API 密钥管理](https://www.zotero.org/settings/keys)，创建密钥，授予个人文献库的读取和写入权限。将密钥填入“Zotero API”并保存；导出文献时选择“直连 Zotero → 发送到 Zotero”。无需另填用户 ID。
 - **MinerU API**：登录 [MinerU 官网](https://mineru.net/)，在 API 管理中申请精准解析 API Token（[接口文档](https://mineru.net/doc/docs/)）。在“MinerU API”中填入密钥，可同时记录名称与到期日期；在本地书库选择 PDF 的“MinerU OCR”，选择密钥及页码范围后提交识别。
+- **MinerU 本地解析**　参照 [MinerU 官方指引](https://opendatalab.github.io/MinerU/zh/usage/cli_tools/) 安装 MinerU 4.x 和 Basic 模型，必要时在“本地书库 → 设置 → OCR 设置”中选择 `mineru-kit`。
 - **AI API（以 DeepSeek 为例）**：登录 [DeepSeek 开放平台](https://platform.deepseek.com/api_keys) 创建 API Key。在“AI API”中新增接口，完整地址填写 `https://api.deepseek.com/chat/completions`，模型名称例如 `deepseek-flash`（参见 [官方模型列表](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)），填写 API 密钥并保存。在文献研究或作者研究中选择该接口即可使用。
 
 使用外部服务时，相应书目、PDF 或研究内容会发送给服务商；用量与费用以各服务平台为准。换电脑后可能需要重新填写密钥。

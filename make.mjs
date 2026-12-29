@@ -12,6 +12,7 @@ for (const file of [
   "picker-preload.cjs",
   "vault.cjs",
   "results.cjs",
+  "mineru.cjs",
   "database.cjs",
   "libraries.cjs",
   "files.cjs",

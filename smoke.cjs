@@ -18,12 +18,16 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), "文献 测试-")),
     requestSingleInstanceLock: () => true,
     commandLine: { appendSwitch: noop },
   }),
-  ipcMain = Object.assign(new EventEmitter(), { handle: noop });
+  handlers = new Map(),
+  ipcMain = Object.assign(new EventEmitter(), {
+    handle: (key, fn) => handlers.set(key, fn),
+  });
 let win, menu;
 class W extends EventEmitter {
   constructor(opt) {
     super();
     win = this;
+    this.title = opt.title;
     this.webContents = Object.assign(new EventEmitter(), {
       setWindowOpenHandler: noop,
     });
@@ -80,6 +84,30 @@ setImmediate(async () => {
   try {
     assert(win.visible);
     assert.equal(!!menu, mac);
+    assert.equal(win.title, mac ? "Bibliotheca" : "Bibliotheca 1.0.0");
+    let blocked = false;
+    win.emit("page-title-updated", {
+      preventDefault: () => {
+        blocked = true;
+      },
+    });
+    assert.equal(blocked, mac);
+    if (mac) {
+      assert.deepEqual(
+        menu.map((m) => m.label),
+        ["Bibliotheca", "编辑", "窗口"],
+      );
+      assert.deepEqual(
+        menu.map((m) => m.submenu.filter((i) => i.role).map((i) => i.label)),
+        [
+          ["关于", "退出"],
+          ["撤销", "重做", "剪切", "复制", "粘贴", "全选"],
+          ["原大小", "放大", "缩小", "全屏", "最小化", "关闭"],
+        ],
+      );
+      for (const i of menu.flatMap((m) => m.submenu))
+        assert(i.type === "separator" || i.role === "about" || i.accelerator);
+    }
     assert.equal(
       paths.userData,
       path.join(root, mac ? "Bibliotheca" : "", "Data", "Runtime"),
@@ -102,6 +130,12 @@ setImmediate(async () => {
           url: ev.senderFrame.url,
         },
       ).window;
+      w.HTMLDialogElement.prototype.showModal ??= function () {
+        this.open = true;
+      };
+      w.HTMLDialogElement.prototype.close ??= function () {
+        this.open = false;
+      };
       w.structuredClone = structuredClone;
       w.TextEncoder = TextEncoder;
       w.TextDecoder = TextDecoder;
@@ -117,12 +151,16 @@ setImmediate(async () => {
           ipcMain.emit(k, event, v);
           return event.returnValue;
         },
-        invoke: async () => ({}),
+        invoke: async (key, arg) => handlers.get(key)(ev, arg),
       });
       require(path.join(dir, "preload.cjs"));
       w.eval(fs.readFileSync(path.join(dir, "app.js"), "utf8"));
       await new Promise((r) => setTimeout(r, 500));
-      assert.equal(w.document.title,"Bibliotheca 1.0.0");assert.equal(w.document.querySelector(".logo").title,"Bibliotheca 1.0.0");
+      assert.equal(w.document.title, "Bibliotheca 1.0.0");
+      assert.equal(
+        w.document.querySelector(".logo").title,
+        "Bibliotheca 1.0.0",
+      );
       assert(
         [...w.document.querySelectorAll("input")].some(
           (el) =>
@@ -138,6 +176,73 @@ setImmediate(async () => {
       button.click();
       await new Promise((r) => setTimeout(r, 200));
       assert(w.document.body.textContent.includes("法哲学"));
+      const pause = (ms = 100) =>
+        new Promise((resolve) => setTimeout(resolve, ms));
+      const q = (selector) => w.document.querySelector(selector);
+      const click = async (label) => {
+        const b = Array.from(w.document.querySelectorAll("button")).find(
+          (x) => x.title === label || x.textContent.trim() === label,
+        );
+        assert(b && !b.disabled, label);
+        b.click();
+        await pause();
+      };
+      const choose = async (v) => {
+        const sel = q("dialog select");
+        sel.value = v;
+        sel.dispatchEvent(new w.Event("change", { bubbles: true }));
+        await pause();
+      };
+      const scanDir = path.join(root, "图书 目录");
+      fs.mkdirSync(scanDir);
+      fs.writeFileSync(path.join(scanDir, "本地 文献.pdf"), "test");
+      electron.dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [scanDir],
+      });
+      await click("工作台设置");
+      await click("MinerU API");
+      assert(q("dialog #minerToken") && !q('dialog [aria-label="mineru-kit"]'));
+      await click("取消");
+      if (q("dialog[open]")) {
+        q('dialog[open] button[aria-label="关闭"]').click();
+        await pause();
+      }
+      await click("本地书库");
+      await click("选择文件夹");
+      await click("设置");
+      await click("OCR 设置");
+      assert(q('dialog [aria-label="mineru-kit"]') && q("dialog #minerToken"));
+      assert(q("dialog").textContent.includes("在线解析（MinerU API）"));
+      await click("取消");
+      await click("MinerU OCR");
+      assert.deepEqual(
+        Array.from(q("dialog select").options, (x) => x.textContent),
+        ["在线解析", "本地解析"],
+      );
+      assert.equal(q("dialog select").value, "cloud");
+      assert(
+        q("dialog input[type=password]") &&
+          q("dialog").textContent.includes("200 MB"),
+      );
+      await choose("local");
+      assert.equal(q("dialog select").value, "local");
+      assert.equal(
+        w.document.querySelectorAll("dialog input[type=number]").length,
+        2,
+      );
+      assert(
+        !q("dialog input[type=password]") &&
+          !/密钥|200 MB|上传|本次识别/.test(q("dialog").textContent),
+      );
+      await choose("cloud");
+      assert(
+        q("dialog input[type=password]") &&
+          q("dialog").textContent.includes("200 MB"),
+      );
+      await choose("local");
+      assert(!q("dialog input[type=password]") && !q("dialog small"));
+      console.log("PASS OCR settings, workspace and local/online selector");
       w.close();
       console.log("PASS packaged renderer search placeholder and directory");
     } else {
