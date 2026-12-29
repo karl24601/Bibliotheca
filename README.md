@@ -4,7 +4,7 @@ Bibliotheca 是一款面向人文社科研究的桌面文献管理软件。你�
 
 - 按作者、丛书、标签或知识领域查找文献，用知识导图查看分类和文献之间的关系。
 - 批量导入书目，导出 CSV、RIS 或 Markdown，也可以把选中的文献发送到 Zotero。
-- 在线检索图书、订阅 RSS，或用 MinerU 识别扫描版 PDF。需要时也可以接入 AI 服务或 [MCP 客户端](MCP.md)。
+- 在线检索图书、订阅 RSS，或用 MinerU 识别 PDF。需要时也可以接入 AI 服务或 [MCP 客户端](MCP.md)。
 
 ## 下载与安装
 
@@ -62,9 +62,7 @@ npm test
 python3 build-mac.py electron-v45.8.2-darwin-arm64.zip
 ```
 
-构建脚本将 `src/macOS.icns` 原样放入应用，使用本地签名，统一文件、目录和符号链接的修改时间。打包前和解压后均检查应用与图标，在 Mac 上还会调用系统的 `iconutil` 和 `codesign` 进行验证。通过检查后才生成 `build/Bibliotheca-1.0.0-macOS-arm64.zip`。
-
-仅在需要改动图案时，在 Mac 上运行以下命令重绘。脚本使用系统自带的 `iconutil` 编译 10 个规格，反向解包核对尺寸后才替换图标。常规打包无需安装绘图依赖。
+构建脚本将 `src/macOS.icns` 放入应用，使用本地签名，统一文件、目录和符号链接的修改时间。打包前和解压后均检查应用与图标，在 Mac 上还会调用系统的 `iconutil` 和 `codesign` 进行验证。通过检查后才生成 `build/Bibliotheca-1.0.0-macOS-arm64.zip`。
 
 ```sh
 npm install --no-save --package-lock=false @resvg/resvg-js@2.6.2
