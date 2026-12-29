@@ -344,35 +344,56 @@ async function testVersion5() {
   const { results, extractMarkdown } = require("./build/app/results.cjs");
   const originalMD =
     "# 书目测试\n\n原文 αβγ<sup>1</sup>\n\n![](images/图.png)\n\n1. 已有脚注\n";
-  const content =
-    "# 书目测试\n\n原文 αβγ[^1]\n\n![](images/图.png)\n\n## 注释\n\n第 1 页　2. 补回脚注\n\n[^1]: 已有脚注\n";
-  const { footnotes } = require("./build/app/reading.cjs");
-  const sample =
-    '甲<sup>1</sup>。\n\n<small><span data-block-type="page_footnote">1. 甲注</span></small>\n\n乙①。\n\n① 乙注';
-  assert.equal(
-    footnotes(sample, [
-      { page: 0, value: "1. 甲注" },
-      { page: 1, value: "① 乙注" },
-    ]),
-    "甲[^1]。\n\n乙[^2]。\n\n[^1]: 甲注\n\n[^2]: 乙注\n",
-  );
-  const existing = "原文[^1]\n\n[^1]: 原注";
-  assert.equal(footnotes(existing, [{ page: 0, value: "1. 原注" }]), existing);
-  assert.equal(
-    footnotes(existing + "\n\n甲〔2〕、乙³。", [
-      { page: 1, value: "〔2〕甲注" },
-      { page: 1, value: "3. 乙注" },
-    ]),
-    existing + "\n\n甲[^2]、乙[^3]。\n\n[^2]: 甲注\n\n[^3]: 乙注\n",
-  );
-  const ambiguous = "甲¹，乙¹。\n\n1. 不确定";
-  assert.equal(
-    footnotes(ambiguous, [{ page: 0, value: "1. 不确定" }]),
-    ambiguous,
-  );
-  console.log(
-    "PASS Typora footnotes, repeated page numbering, existing definitions and ambiguity",
-  );
+  const content = originalMD;
+  {
+    const { reading } = require("./build/app/reading.cjs");
+    const stage = fs.mkdtempSync(path.join(folder, "raw-"));
+    const dest = fs.mkdtempSync(path.join(folder, "read-"));
+    const pages = [];
+    for (let i = 1; i <= 300; i++) {
+      const markers = ["①", "1", "〔1〕", "（1）", "⑦", "7", "⑦"];
+      pages.push(
+        markers
+          .map(
+            (n, j) =>
+              "正文<sup>" +
+              n +
+              '</sup>。文中（1）\n\n<small><span class="docvortex-page-footnote" data-block-type="page_footnote" style="color:#6b7280">' +
+              n +
+              " 菅野 815 頁，注釈労組法（上）2 頁以下，盛·総論 14 頁以下等。 " +
+              i +
+              "-" +
+              j +
+              "</span></small>",
+          )
+          .join("\n\n"),
+      );
+    }
+    pages.push("原有[^7]\n\n[^7]: <a href='https://example.org'>注</a>");
+    const md = pages.join("\n\n");
+    fs.writeFileSync(
+      path.join(stage, "structured_content.json"),
+      JSON.stringify({
+        pages: [
+          { blocks: [{ type: "page_footnote", content: "1. 其他文字" }] },
+        ],
+      }),
+    );
+    const saved = reading(
+      { entry: "full.md", files: ["full.md", "structured_content.json"], md },
+      stage,
+      dest,
+    );
+    assert.deepEqual(saved.files, ["full.md"]);
+    assert(
+      fs.readFileSync(path.join(dest, saved.entry)).equals(Buffer.from(md)),
+    );
+    fs.rmSync(stage, { recursive: true });
+    fs.rmSync(dest, { recursive: true });
+    console.log(
+      "PASS original Markdown and HTML notes, 300 pages, 2100 repeated markers",
+    );
+  }
   assert.equal(extractMarkdown(archive), originalMD);
   assert.throws(() => extractMarkdown(archive.subarray(12)));
   const unsafe = Buffer.from(
