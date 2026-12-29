@@ -11,7 +11,7 @@ Bibliotheca 是一款面向人文社科研究的桌面文献管理软件。你�
 | 系统 | 下载 | 安装 |
 | --- | --- | --- |
 | Windows 10 / 11 x64 | [Windows 便携版](https://github.com/karl24601/Bibliotheca/releases/download/v1.0.0/Bibliotheca-1.0.0-Windows-x64.zip) | 把整个 ZIP 解压到有写入权限的目录，打开 `Bibliotheca.exe`。 |
-| macOS 13 及以上，Apple Silicon | [Mac 版](https://github.com/karl24601/Bibliotheca/releases/download/v1.0.0/Bibliotheca-1.0.0-macOS-arm64.zip) | 解压后将 `Bibliotheca.app` 拖入“应用程序”。[查看 Mac 使用说明](MAC.md) |
+| macOS 13 及以上，Apple Silicon | [Mac 版](https://github.com/karl24601/Bibliotheca/releases/download/v1.0.0/Bibliotheca-1.0.0-macOS-arm64-Icon.zip) | 解压后将 `Bibliotheca.app` 拖入“应用程序”。[查看 Mac 使用说明](MAC.md) |
 
 Mac 也可以通过 [Homebrew](https://github.com/karl24601/homebrew-tap) 安装。
 
@@ -31,7 +31,7 @@ brew install --cask karl24601/tap/bibliotheca
 更新前先退出程序，备份数据目录和另外存放的书库、附件。
 
 - **Windows** 数据保存在 `Bibliotheca.exe` 旁的 `Data` 文件夹。把新版解压到新目录，复制原来的整个 `Data` 文件夹，再启动新版。
-- **Mac** 数据位于 `~/Library/Application Support/Bibliotheca/Data`。手动安装的用户可直接替换应用。通过 Homebrew 安装的用户可运行 `brew update`，再运行 `brew upgrade --cask karl24601/tap/bibliotheca`。
+- **Mac** 数据位于 `~/Library/Application Support/Bibliotheca/Data`。手动安装的用户可直接替换应用。通过 Homebrew 安装的用户可运行 `brew update`，再运行 `brew upgrade --cask karl24601/tap/bibliotheca`。本次图标更新版本号不变，已安装的用户可运行 `brew reinstall --cask karl24601/tap/bibliotheca`。
 
 ## API 配置
 
@@ -55,13 +55,13 @@ npm test
 
 **Windows** 在 PowerShell 中运行 `.\build-win.ps1`。脚本会下载并校验 Electron，构建结果位于 `build/Bibliotheca-1.0.0`。
 
-**Mac** 另需 Python 3、Pillow、rcodesign 0.29.0、zip 和 unzip。下载 [Electron 45.8.2 ARM64](https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-darwin-arm64.zip)，把压缩包放在项目根目录，确保 `build/mac` 和目标 ZIP 尚不存在，再运行以下命令。
+**Mac** 另需 Python 3、rcodesign 0.29.0、zip 和 unzip。下载 [Electron 45.8.2 ARM64](https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-darwin-arm64.zip)，把压缩包放在项目根目录，确保 `build/mac` 和目标 ZIP 尚不存在，再运行以下命令。
 
 ```sh
 python3 build-mac.py electron-v45.8.2-darwin-arm64.zip
 ```
 
-生成的 `build/Bibliotheca-1.0.0-macOS-arm64.zip` 使用本地签名。
+生成的 `build/Bibliotheca-1.0.0-macOS-arm64.zip` 使用本地签名和 `src/macOS.icns`。如需重绘图标，可通过 `make-mac-icon.mjs` 生成（需另安装 `@resvg/resvg-js@2.6.2`）。
 
 ## 许可
 
