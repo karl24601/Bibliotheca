@@ -34,6 +34,9 @@ interface Window {
     save(d: any): boolean;
     recent(ids: string[]): boolean;
     resetExample(sample: any): boolean;
+    mineru(p: { op: "get" }): Promise<{ file: string; auto: string }>;
+    mineru(p: { op: "pick" }): Promise<string | null>;
+    mineru(p: { op: "save"; file: string }): Promise<boolean>;
     recognition(p: { op: "edit"; id: string }): Promise<string>;
     recognition(
       p: any,

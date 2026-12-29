@@ -184,7 +184,22 @@ function results({ db, folder, demo, service, secret, shell }) {
     fs.mkdirSync(base, { recursive: true });
     const stage = fs.mkdtempSync(path.join(base, ".saving-"));
     try {
-      const { entry, files } = unpack(zip, stage);
+      const { entry, files, md } = unpack(zip, stage);
+      if (j.local) {
+        if (!md.trim()) fail();
+        for (const name of files) {
+          if (
+            /(?:^|\/)(?:structured_content|middle_json|content_list|middle)\.json$/i.test(
+              name,
+            )
+          ) {
+            const parsed = JSON.parse(
+              fs.readFileSync(path.join(stage, name), "utf8"),
+            );
+            if (!parsed || typeof parsed !== "object") fail();
+          }
+        }
+      }
       if (!fs.existsSync(target)) fs.renameSync(stage, target);
       else {
         // Re-query a task with missing files without overwriting user edits.
@@ -256,7 +271,11 @@ function results({ db, folder, demo, service, secret, shell }) {
       .join("");
     return (
       stem +
-      (range.start ? "-p" + range.start + "-" + range.end : "-history") +
+      (range.end === null && range.start === 1
+        ? "-all"
+        : range.start
+          ? "-p" + range.start + "-" + (range.end ?? "last")
+          : "-history") +
       "-" +
       id +
       ".md"
@@ -355,7 +374,34 @@ function results({ db, folder, demo, service, secret, shell }) {
     if (!job.keyId && params.token) cache.set(id, params.token);
     return job;
   }
+  function importLocal(item, range, zip) {
+    if (!active) throw Error("书库已切换。");
+    const id = randomUUID();
+    const job = {
+      id,
+      local: true,
+      source: item.full,
+      name: item.name,
+      identity: identity(item),
+      start: range.start,
+      end: range.end,
+      created: Date.now(),
+      state: "done",
+      file: resultName(item.name, range, id),
+      message: "",
+    };
+    job.bundle = storeResult(job, zip);
+    job.finished = Date.now();
+    try {
+      write([job, ...jobs()]);
+    } catch (err) {
+      removeResult(job);
+      throw Object.assign(err, { code: "SAVE" });
+    }
+    return { job: id };
+  }
   async function poll(j, token, keyId, supplemental = false) {
+    if (j.local) return;
     if (inflight.has(j.id)) return inflight.get(j.id);
     const task = (async () => {
       try {
@@ -472,7 +518,9 @@ function results({ db, folder, demo, service, secret, shell }) {
     if (!active) return;
     const queue = jobs().filter(
       (j) =>
-        !["done", "retry", "failed"].includes(j.state) && !inflight.has(j.id),
+        !j.local &&
+        !["done", "retry", "failed"].includes(j.state) &&
+        !inflight.has(j.id),
     );
     for (const j of queue) {
       if (!active) return;
@@ -486,6 +534,7 @@ function results({ db, folder, demo, service, secret, shell }) {
   return {
     act,
     submit,
+    importLocal,
     syncSources,
     tick,
     close() {

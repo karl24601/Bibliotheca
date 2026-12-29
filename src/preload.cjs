@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("desktop", {
   save: sync("save"),
   recent: sync("recent"),
   resetExample: sync("resetExample"),
+  mineru: call("mineru"),
   recognition: call("recognition"),
   smart: call("smart"),
   viewOptions: sync("viewOptions"),

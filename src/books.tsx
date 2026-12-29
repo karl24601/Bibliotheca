@@ -2,6 +2,7 @@ import { ocrMaxBytes, ocrSizeMessage } from "./ocr";
 import { useState, useEffect } from "react";
 import {
   FolderOpen,
+  X,
   Search,
   Settings,
   Trash2,
@@ -644,6 +645,41 @@ export function FileSettings(
     [id, target] = useState(""),
     [msg, note] = useState(""),
     [busy, wait] = useState(false);
+  const [tool, setTool] = useState(""),
+    [paths, setPaths] = useState<{ file: string; auto: string }>();
+  useEffect(() => {
+    if (keysOnly) return;
+    let live = true;
+    window.desktop
+      .mineru({ op: "get" })
+      .then((p) => {
+        if (live) {
+          setPaths(p);
+          setTool(p.file);
+        }
+      })
+      .catch((e) => {
+        if (live) note(clean(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [keysOnly]);
+  const toolChanged = !!paths && paths.file !== tool;
+  async function chooseTool() {
+    wait(true);
+    try {
+      const file = await window.desktop.mineru({ op: "pick" });
+      if (file) {
+        setTool(file);
+        note("");
+      }
+    } catch (e) {
+      note(clean(e));
+    } finally {
+      wait(false);
+    }
+  }
   const reset = () => {
     write("");
     set("");
@@ -670,6 +706,7 @@ export function FileSettings(
   const changed =
     draft !== String(minimum) ||
     format !== initialFormat ||
+    toolChanged ||
     removed.length > 0 ||
     editing;
   const badTab =
@@ -714,6 +751,11 @@ export function FileSettings(
         settings(2);
         throw Error("命名格式需包含书目字段");
       }
+      if (
+        toolChanged &&
+        !(await window.desktop.mineru({ op: "save", file: tool }))
+      )
+        throw Error("设置保存失败");
       if (editing || removed.length)
         await window.desktop.recognition({
           op: "apply",
@@ -784,7 +826,41 @@ export function FileSettings(
         )}
         {setting === 1 && (
           <>
-            {!keysOnly && <h3>MinerU API</h3>}
+            {!keysOnly && (
+              <>
+                <h3>本地解析</h3>
+                <div className="row">
+                  <input
+                    type="text"
+                    readOnly
+                    aria-label="mineru-kit"
+                    value={tool}
+                    placeholder={paths?.auto || "mineru-kit"}
+                    disabled={busy || !paths}
+                    onClick={chooseTool}
+                  />
+                  {tool && (
+                    <button
+                      className="icon"
+                      aria-label="清除"
+                      disabled={busy}
+                      onClick={() => setTool("")}
+                    >
+                      <X />
+                    </button>
+                  )}
+                  <button
+                    className="btn"
+                    aria-label="选择 mineru-kit"
+                    disabled={busy || !paths}
+                    onClick={chooseTool}
+                  >
+                    <FolderOpen />
+                  </button>
+                </div>
+                <h3>在线解析（MinerU API）</h3>
+              </>
+            )}
             {keys
               .filter((k) => !removed.includes(k.id))
               .map((k) => (
@@ -909,6 +985,7 @@ export function FileSettings(
     </Modal>
   );
 }
+const configError = "本地解析失败，请检查 MinerU 配置。";
 function OCR({
   file,
   close,
@@ -918,52 +995,76 @@ function OCR({
   close: () => void;
   history: (warning?: string) => void;
 }) {
-  const [keys, show] = useState<Key[]>([]),
+  const [local, setLocal] = useState(false),
+    [keys, show] = useState<Key[]>([]),
     [keyId, select] = useState(""),
-    [start, from] = useState("1"),
-    [end, to] = useState("200");
+    [token, set] = useState(""),
+    [busy, wait] = useState(false),
+    [msg, note] = useState(""),
+    [localRange, setLocalRange] = useState({ start: "1", end: "" }),
+    [onlineRange, setOnlineRange] = useState({ start: "1", end: "200" });
+  const range = local ? localRange : onlineRange;
+  const changeRange = local ? setLocalRange : setOnlineRange;
+  const { start, end } = range;
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
+    if (local || loaded) return;
+    let live = true;
     window.desktop
       .recognition({ op: "list" })
       .then((xs) => {
+        if (!live) return;
         show(xs);
         select(xs.find((x) => validDate(x.expiry))?.id || "");
+        setLoaded(true);
       })
-      .catch((e) => note(clean(e)));
-  }, []);
+      .catch((e) => {
+        if (live) note(clean(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [local, loaded]);
   const tooLarge = file.size > ocrMaxBytes;
-  const count = Number(end) - Number(start) + 1,
-    valid =
-      Number.isInteger(+start) &&
-      Number.isInteger(+end) &&
-      +start > 0 &&
-      count >= 1 &&
-      count <= 200;
-  const [token, set] = useState(""),
-    [busy, wait] = useState(false),
-    [msg, note] = useState("");
+  const count = Number(end) - Number(start) + 1;
+  const valid =
+    Number.isSafeInteger(+start) &&
+    +start > 0 &&
+    ((local && end === "") ||
+      (Number.isSafeInteger(+end) && count >= 1 && (local || count <= 200)));
+  const [badEnd, setBadEnd] = useState(false);
+  const disabled =
+    busy ||
+    badEnd ||
+    !valid ||
+    (!local && (tooLarge || (!keyId && !token.trim())));
   async function run() {
+    if (disabled) return;
     wait(true);
+    note("");
     try {
       const j = await window.desktop.service({
         action: "ocr",
         params: {
           id: file.id,
-          keyId,
-          token: keyId ? "" : token.trim(),
           start: +start,
-          end: +end,
+          end: end === "" ? null : +end,
+          ...(local
+            ? { mode: "local" }
+            : { mode: "cloud", keyId, token: keyId ? "" : token.trim() }),
         },
       });
-      if (j.error === ocrSizeMessage) {
-        note(ocrSizeMessage);
-        return;
-      }
-      if (j.error) throw new Error(j.error);
       if (j.job) history(j.warning);
-      else note("未收到 Request ID，请检查服务状态。");
-    } catch (e: any) {
-      note(clean(e));
+      else
+        note(
+          local
+            ? ["missing", "version", "models"].includes(j.issue)
+              ? configError
+              : states.failed
+            : j.error || "未收到 Request ID，请检查服务状态。",
+        );
+    } catch (e) {
+      note(local ? states.failed : clean(e));
     } finally {
       wait(false);
     }
@@ -973,21 +1074,38 @@ function OCR({
       <div className="body stack">
         <p>{file.name}</p>
         <label>
-          选择密钥
+          选择解析方式
           <select
-            value={keyId}
+            value={local ? "local" : "cloud"}
             disabled={busy}
-            onChange={(e) => select(e.target.value)}
+            onChange={(e) => {
+              setLocal(e.target.value === "local");
+              setBadEnd(false);
+              note("");
+            }}
           >
-            {keys.map((x) => (
-              <option key={x.id} value={x.id} disabled={!validDate(x.expiry)}>
-                {x.name}
-              </option>
-            ))}
-            <option value="">请填写密钥</option>
+            <option value="cloud">在线解析</option>
+            <option value="local">本地解析</option>
           </select>
         </label>
-        {!keyId && (
+        {!local && keys.length > 0 && (
+          <label>
+            选择密钥
+            <select
+              value={keyId}
+              disabled={busy}
+              onChange={(e) => select(e.target.value)}
+            >
+              {keys.map((x) => (
+                <option key={x.id} value={x.id} disabled={!validDate(x.expiry)}>
+                  {x.name}
+                </option>
+              ))}
+              <option value="">请填写密钥</option>
+            </select>
+          </label>
+        )}
+        {!local && !keyId && (
           <label>
             API 密钥
             <input
@@ -1007,7 +1125,7 @@ function OCR({
               min={1}
               disabled={busy}
               value={start}
-              onChange={(e) => from(e.target.value)}
+              onChange={(e) => changeRange({ ...range, start: e.target.value })}
             />
           </label>
           <label>
@@ -1015,29 +1133,34 @@ function OCR({
             <input
               type="number"
               min={+start || 1}
-              max={+start + 199}
+              max={local ? undefined : +start + 199}
               disabled={busy}
               value={end}
-              onChange={(e) => to(e.target.value)}
+              onChange={(e) => {
+                setBadEnd(e.target.validity.badInput);
+                changeRange({ ...range, end: e.target.value });
+              }}
             />
           </label>
         </div>
-        <small className={valid ? "muted" : "warn"}>
-          {valid ? (
-            <>
-              本次识别 {count} 页，
-              <span
-                className={
-                  tooLarge || msg === ocrSizeMessage ? "warn" : undefined
-                }
-              >
-                {ocrSizeMessage}
-              </span>
-            </>
-          ) : (
-            "起始页须大于零，结束页不得早于起始页，总计不超过 200 页。"
-          )}
-        </small>
+        {!local && (
+          <small className={valid ? "muted" : "warn"}>
+            {valid ? (
+              <>
+                本次识别 {count} 页，
+                <span
+                  className={
+                    tooLarge || msg === ocrSizeMessage ? "warn" : undefined
+                  }
+                >
+                  {ocrSizeMessage}
+                </span>
+              </>
+            ) : (
+              "起始页须大于零，结束页不得早于起始页，总计不超过 200 页。"
+            )}
+          </small>
+        )}
         {msg && msg !== ocrSizeMessage && <div className="hint">{msg}</div>}
       </div>
       <footer>
@@ -1049,12 +1172,14 @@ function OCR({
         <button className="btn" disabled={busy} onClick={close}>
           关闭
         </button>
-        <button
-          className="btn primary"
-          disabled={busy || tooLarge || (!keyId && !token.trim()) || !valid}
-          onClick={run}
-        >
-          {busy ? "请求中…" : "上传并识别"}
+        <button className="btn primary" disabled={disabled} onClick={run}>
+          {local
+            ? busy
+              ? states.running + "…"
+              : "本地解析"
+            : busy
+              ? "请求中…"
+              : "上传并识别"}
         </button>
       </footer>
     </Modal>
@@ -1064,10 +1189,11 @@ type Job = {
   fileCount?: number;
   id: string;
   name: string;
-  batch: string;
+  local?: boolean;
+  batch?: string;
   state: string;
   start: number;
-  end: number;
+  end: number | null;
   created: number;
   location: string;
   exists: boolean;
@@ -1153,7 +1279,7 @@ function ResultHistory({
     }
   }
   const visible = rows.filter((r) =>
-    norm(r.name + " " + r.batch).includes(norm(query)),
+    norm(r.name + " " + (r.batch || "")).includes(norm(query)),
   );
   return (
     <Modal wide title="识别结果" close={close}>
@@ -1187,8 +1313,9 @@ function ResultHistory({
         )}
         {rows.some(
           (r) =>
-            r.state === "retry" ||
-            (r.state === "done" && (!r.exists || !r.fileCount)),
+            !r.local &&
+            (r.state === "retry" ||
+              (r.state === "done" && (!r.exists || !r.fileCount))),
         ) && (
           <div className="stack retryAuth">
             <div className="row">
@@ -1224,7 +1351,12 @@ function ResultHistory({
               <b className="word">
                 {file
                   ? r.start
-                    ? "第 " + r.start + " – " + r.end + " 页"
+                    ? r.local && r.end === null && r.start === 1
+                      ? "整本"
+                      : "第 " +
+                        r.start +
+                        " – " +
+                        (r.end === null ? "末页" : r.end + " 页")
                     : "旧任务"
                   : r.name}
               </b>
@@ -1239,7 +1371,7 @@ function ResultHistory({
             <small>{new Date(r.created).toLocaleString("zh-CN")}</small>
             {r.exists ? (
               <p className="word">{r.location}</p>
-            ) : (
+            ) : r.local ? null : (
               <>
                 <small className="word">Request ID: {r.batch}</small>
                 <p>{r.message}</p>
@@ -1262,7 +1394,7 @@ function ResultHistory({
                     <FolderSearch />
                     打开路径
                   </button>
-                  {!r.fileCount && (
+                  {!r.local && !r.fileCount && (
                     <button
                       className="btn smallBtn"
                       disabled={!!pending || r.busy}
@@ -1273,7 +1405,7 @@ function ResultHistory({
                     </button>
                   )}
                 </>
-              ) : (
+              ) : r.local ? null : (
                 <button
                   className="btn smallBtn"
                   onClick={() => action("refresh", r)}

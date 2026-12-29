@@ -11,6 +11,7 @@ const {
   session,
 } = require("electron");
 const { catalogue } = require("./files.cjs");
+const mineru = require("./mineru.cjs");
 const net = require("./online.cjs");
 const fs = require("node:fs"),
   fsp = require("node:fs/promises"),
@@ -22,6 +23,8 @@ const mac = process.platform === "darwin";
 const folder = mac
   ? path.join(app.getPath("appData"), "Bibliotheca", "Data")
   : path.join(path.dirname(process.execPath), "Data");
+const minerSettings = mineru.settings(folder);
+let localParse;
 const zoteroVault = require("./vault.cjs").zoteroVault(safeStorage, folder);
 const cloud = require("./backup.cjs").cloudBackups({
   folder,
@@ -81,7 +84,8 @@ function bindLibrary() {
   aiVault = require("./vault.cjs").aiVault(safeStorage, db);
 }
 function selectLibrary(row) {
-  if (files?.busy || cloud.busy) throw Error("请等待文件任务结束");
+  if (localParse || files?.busy || cloud.busy)
+    throw Error("请等待文件任务结束");
   if (activeLibrary?.id === row.id) return false;
   const next = libraryIndex.open(row);
   try {
@@ -121,7 +125,7 @@ function checkExternal() {
     .catch((e) => console.error("网络备份失败", e.message));
 }
 async function deleteLibrary({ id, filename }) {
-  if (deletingLibrary || files?.busy || cloud.busy)
+  if (localParse || deletingLibrary || files?.busy || cloud.busy)
     throw Error("请等待文件任务结束");
   const row = libraryIndex.known(id);
   if (row.filename !== filename) throw Error("文献库已改变，请重新选择。");
@@ -244,7 +248,7 @@ function installHandlers() {
     return true;
   });
   onSync("resetExample", (sample) => {
-    if (files.busy) throw Error("请等待文件任务结束");
+    if (localParse || files.busy) throw Error("请等待文件任务结束");
     if (!demo) throw Error("当前文献库不是示例文献库。");
     db.reset(sample);
     historyStore.close();
@@ -262,7 +266,7 @@ function installHandlers() {
     return changed;
   });
   handle("openLibrary", async ({ name }) => {
-    if (files.busy) throw Error("请等待文件任务结束");
+    if (localParse || files.busy) throw Error("请等待文件任务结束");
     let row;
     if (typeof name === "string") row = libraryIndex.create(name);
     else {
@@ -295,6 +299,36 @@ function installHandlers() {
       return files.scan(filePaths[0]);
     }
     return files.scan(action === "disconnect" ? "" : undefined);
+  });
+  let selectedTool = "";
+  handle("mineru", async (p) => {
+    if (p.op === "get")
+      return {
+        file: minerSettings.read(),
+        auto: await mineru.findTool("").catch(() => ""),
+      };
+    if (p.op === "pick") {
+      const { canceled, filePaths } = await dialog.showOpenDialog(windowMain, {
+        properties: ["openFile"],
+        ...(process.platform === "win32"
+          ? { filters: [{ name: "mineru-kit", extensions: ["exe"] }] }
+          : {}),
+      });
+      if (canceled) return null;
+      selectedTool = filePaths[0];
+      return selectedTool;
+    }
+    if (p.op === "save") {
+      const file = p.file;
+      if (file && file !== selectedTool && file !== minerSettings.read())
+        return false;
+      try {
+        minerSettings.save(file);
+        return true;
+      } catch {
+        return false;
+      }
+    }
   });
   handle("recognition", (p) =>
     require("./vault.cjs").vault(safeStorage, db).settings(p),
@@ -448,7 +482,10 @@ function installHandlers() {
   });
   handle("smart", async () => files.smart());
   handle("match", ({ id, edition }) => files.match(id, edition));
-  handle("rename", (rows) => files.rename(rows));
+  handle("rename", (rows) => {
+    if (localParse) throw Error("请等待文件任务结束");
+    return files.rename(rows);
+  });
   handle("open", async ({ id, reveal }) => {
     const item = await files.getItem(id);
     if (
@@ -553,6 +590,32 @@ function installHandlers() {
       });
     }
     if (action === "ocr" && params.batch) throw Error("请从识别结果查询任务。");
+    if (action === "ocr") {
+      // A local request must never enter the authentication or upload path.
+      if (params.mode !== "local" && params.mode !== "cloud")
+        return { issue: "failed" };
+      if (params.mode === "local") {
+        if (localParse || files.busy) throw Error("请等待文件任务结束");
+        const controller = new AbortController();
+        localParse = controller;
+        try {
+          const item = await files.getItem(params.id);
+          if (!/\.pdf$/i.test(item.name) || history !== historyStore)
+            return { issue: "failed" };
+          return await mineru.parse(
+            minerSettings.read(),
+            item.full,
+            params,
+            controller.signal,
+            (zip) => history.importLocal(item, params, zip),
+          );
+        } catch (err) {
+          return { issue: mineru.codeOf(err) };
+        } finally {
+          localParse = undefined;
+        }
+      }
+    }
     if (action === "ocr" && params.keyId) {
       const current = db;
       params = {
@@ -612,18 +675,42 @@ async function boot() {
   Menu.setApplicationMenu(
     mac
       ? Menu.buildFromTemplate([
-          { role: "appMenu" },
-          { role: "editMenu" },
           {
-            label: "显示",
+            label: "Bibliotheca",
             submenu: [
-              { role: "resetZoom" },
-              { role: "zoomIn" },
-              { role: "zoomOut" },
-              { role: "togglefullscreen" },
+              { label: "关于", role: "about" },
+              { type: "separator" },
+              { label: "退出", role: "quit", accelerator: "Cmd+Q" },
             ],
           },
-          { role: "windowMenu" },
+          {
+            label: "编辑",
+            submenu: [
+              { label: "撤销", role: "undo", accelerator: "Cmd+Z" },
+              { label: "重做", role: "redo", accelerator: "Shift+Cmd+Z" },
+              { type: "separator" },
+              { label: "剪切", role: "cut", accelerator: "Cmd+X" },
+              { label: "复制", role: "copy", accelerator: "Cmd+C" },
+              { label: "粘贴", role: "paste", accelerator: "Cmd+V" },
+              { label: "全选", role: "selectAll", accelerator: "Cmd+A" },
+            ],
+          },
+          {
+            label: "窗口",
+            submenu: [
+              { label: "原大小", role: "resetZoom", accelerator: "Cmd+0" },
+              { label: "放大", role: "zoomIn", accelerator: "Cmd+Plus" },
+              { label: "缩小", role: "zoomOut", accelerator: "Cmd+-" },
+              {
+                label: "全屏",
+                role: "togglefullscreen",
+                accelerator: "Ctrl+Cmd+F",
+              },
+              { type: "separator" },
+              { label: "最小化", role: "minimize", accelerator: "Cmd+M" },
+              { label: "关闭", role: "close", accelerator: "Cmd+W" },
+            ],
+          },
         ])
       : null,
   );
@@ -631,7 +718,7 @@ async function boot() {
   session.defaultSession.setPermissionCheckHandler(() => false);
   session.defaultSession.on("will-download", (e) => e.preventDefault());
   const win = (windowMain = new BrowserWindow({
-    title: "Bibliotheca 1.0.0",
+    title: mac ? "Bibliotheca" : "Bibliotheca 1.0.0",
     width: 1400,
     height: 925,
     minWidth: 960,
@@ -695,6 +782,7 @@ async function boot() {
   });
   let quitting = false;
   if (mac) {
+    win.on("page-title-updated", (event) => event.preventDefault());
     app.on("before-quit", () => {
       quitting = true;
     });
@@ -707,7 +795,7 @@ async function boot() {
     });
   }
   win.on("close", (e) => {
-    if (files.busy || deletingLibrary) {
+    if (localParse || files.busy || deletingLibrary) {
       quitting = false;
       e.preventDefault();
       dialog.showMessageBox(win, {
@@ -754,6 +842,7 @@ if (!app.requestSingleInstanceLock()) {
     mcp.stop();
     analysis?.abort();
     clearInterval(backupTimer);
+    localParse?.abort();
     historyStore?.close();
     if (db !== libraryIndex?.personal) db?.close();
     libraryIndex?.personal?.close();
