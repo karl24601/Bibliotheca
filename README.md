@@ -20,8 +20,6 @@ brew tap karl24601/tap
 brew install --cask karl24601/tap/bibliotheca
 ```
 
-[发布页](https://github.com/karl24601/Bibliotheca/releases/tag/v1.0.0)列出了每个安装包的 SHA-256。Windows 版未签名，Mac 版只有本地签名，未经 Apple 公证。两个版本都尚未在对应系统上完成实机验证。若系统拦截或验签失败，请暂停安装。
-
 ## 书库、备份与更新
 
 初次使用可以先打开示例文献库。要整理自己的书目，在“工作台设置”中新建文献库，再从“录入文献”中选择“批量导入”。
