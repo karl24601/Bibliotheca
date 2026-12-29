@@ -84,7 +84,7 @@ function failure(text) {
 }
 
 function run(file, args, signal) {
-  const probe = args[0] === "--version";
+  const probe = args[0] === "version";
   const env = { ...process.env };
   for (const key of Object.keys(env))
     if (
@@ -113,29 +113,39 @@ function run(file, args, signal) {
       signal,
       ...(probe ? { timeout: 20000 } : {}),
     });
-    let text = "";
-    for (const stream of [child.stdout, child.stderr])
-      stream.setEncoding("utf8").on("data", (part) => {
-        text = (text + part).slice(-16384);
-      });
+    // Keep diagnostic output separate from the version command's JSON.
+    let stdout = "",
+      stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (part) => {
+      stdout = (stdout + part).slice(-16384);
+    });
+    child.stderr.setEncoding("utf8").on("data", (part) => {
+      stderr = (stderr + part).slice(-16384);
+    });
     child.on("error", (err) =>
       reject(
         problem(["ENOENT", "EACCES"].includes(err.code) ? "missing" : "failed"),
       ),
     );
     child.on("close", (status) =>
-      status === 0 ? resolve(text) : reject(problem(failure(text))),
+      status === 0
+        ? resolve(stdout)
+        : reject(problem(failure(stdout + "\n" + stderr))),
     );
   });
 }
 
 async function detect(custom, signal) {
   const file = await findTool(custom);
-  const text = await run(file, ["--version"], signal);
-  const version = text.match(
-    /(?:MinerU(?:-kit)?(?:\s+version)?[\s,:]+v?|^v?)(\d+\.\d+(?:\.\d+)?)/im,
-  )?.[1];
-  if (!version?.startsWith("4.")) throw problem("version");
+  const text = await run(file, ["version", "--json"], signal);
+  let version;
+  try {
+    version = JSON.parse(text)?.mineru_version;
+  } catch {
+    throw problem("version");
+  }
+  if (typeof version !== "string" || !/^4\.\d+/.test(version))
+    throw problem("version");
   return { file, version };
 }
 

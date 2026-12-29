@@ -698,17 +698,24 @@ async function boot() {
           {
             label: "窗口",
             submenu: [
-              { label: "原大小", role: "resetZoom", accelerator: "Cmd+0" },
-              { label: "放大", role: "zoomIn", accelerator: "Cmd+Plus" },
-              { label: "缩小", role: "zoomOut", accelerator: "Cmd+-" },
+              { label: "放大", role: "zoomIn" },
+              { label: "缩小", role: "zoomOut" },
+              // Dispatch the native action on click. Binding the fullscreen
+              // role directly can give AppKit two visible menu entries.
               {
                 label: "全屏",
-                role: "togglefullscreen",
-                accelerator: "Ctrl+Cmd+F",
+                accelerator: "Control+Command+F",
+                click: () =>
+                  Menu.sendActionToFirstResponder("toggleFullScreen:"),
               },
-              { type: "separator" },
-              { label: "最小化", role: "minimize", accelerator: "Cmd+M" },
-              { label: "关闭", role: "close", accelerator: "Cmd+W" },
+              { label: "最小化", role: "minimize" },
+              { label: "原大小", role: "resetZoom" },
+              // Keep Command-W available without a visible Close item.
+              {
+                role: "close",
+                visible: false,
+                acceleratorWorksWhenHidden: true,
+              },
             ],
           },
         ])
