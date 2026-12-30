@@ -352,6 +352,8 @@ function results({ db, folder, demo, service, secret, shell }) {
     try {
       const unpacked = unpack(zip, stage);
       if (!unpacked.md.trim()) fail();
+      if (j.batch && !j.local)
+        unpacked.md = require("./cloud-notes.cjs").cloudNotes(unpacked, stage);
       const output = fs.mkdtempSync(path.join(stage, ".reading-"));
       const unpackedFiles = require("./reading.cjs").reading(
         unpacked,

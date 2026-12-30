@@ -382,4 +382,4 @@ function catalogue(db, syncSources) {
     },
   };
 }
-module.exports = { catalogue, moveFile, nameFor };
+module.exports = { catalogue };

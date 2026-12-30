@@ -163,4 +163,4 @@ function dav({ server, account, password }, { request }) {
   };
 }
 const remote = dav;
-module.exports = { remote, transport, limit, davConfig, nameOK };
+module.exports = { remote, transport, limit, davConfig };

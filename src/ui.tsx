@@ -276,7 +276,6 @@ export function MapView({
     download(
       new XMLSerializer().serializeToString(clone),
       "Bibliotheca-知识导图.svg",
-      "image/svg+xml",
     );
   }
   return (

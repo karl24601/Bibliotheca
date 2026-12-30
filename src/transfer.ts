@@ -21,11 +21,7 @@ import {
   defaultVolume,
 } from "./model";
 import { type Work, type Edition, newWork, person } from "./model";
-export async function download(
-  text: string,
-  name: string,
-  kind = "text/plain",
-) {
+export async function download(text: string, name: string) {
   try {
     return await window.desktop.exportFile({ name, text });
   } catch (e: any) {

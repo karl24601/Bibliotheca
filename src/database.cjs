@@ -148,6 +148,7 @@ function library(folder, demo = false, existingFile = "") {
  CREATE TABLE IF NOT EXISTS people(id TEXT PRIMARY KEY,nationality TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS bylines(edition TEXT NOT NULL REFERENCES editions(id) ON DELETE CASCADE,person TEXT NOT NULL REFERENCES people(id),name TEXT NOT NULL,nationality TEXT NOT NULL,pos INTEGER NOT NULL,role TEXT NOT NULL, PRIMARY KEY(edition,pos));
  CREATE TABLE IF NOT EXISTS volumes(id TEXT PRIMARY KEY,edition TEXT NOT NULL REFERENCES editions(id) ON DELETE CASCADE,pos INTEGER NOT NULL,no TEXT NOT NULL,title TEXT NOT NULL,year TEXT NOT NULL,publisher TEXT NOT NULL,credit TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS volumes_by_edition ON volumes(edition,pos);
  CREATE TABLE IF NOT EXISTS relations(work TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,target TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,kind TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS subscriptions(name TEXT NOT NULL,url TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS preferences(name TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -168,9 +169,7 @@ function library(folder, demo = false, existingFile = "") {
   }
   const all = (sql) => db.prepare(sql).all();
   function read() {
-    const topics = all("SELECT name FROM topics ORDER BY pos").map(
-      (t) => t.name,
-    );
+    const topics = all("SELECT * FROM topics ORDER BY pos");
     if (!topics.length && !get("initialized", false)) return null;
     const works = all(
       "SELECT id,type,topic,note,star,sample,tags FROM works ORDER BY pos",
@@ -184,16 +183,19 @@ function library(folder, demo = false, existingFile = "") {
       links: [],
     }));
     const index = new Map(works.map((w) => [w.id, w]));
+    const eds = new Map();
     for (const { work, pos, ...e } of all(
       "SELECT * FROM editions ORDER BY work,pos",
-    ))
-      index.get(work).editions.push({
+    )) {
+      const edition = {
         ...e,
         language: lang(e.language),
         people: [],
         volumes: [],
-      });
-    const eds = new Map(works.flatMap((w) => w.editions.map((e) => [e.id, e])));
+      };
+      index.get(work).editions.push(edition);
+      eds.set(e.id, edition);
+    }
     const detached = new Set(get("detachedBylines", []));
     for (const { edition, person, name, nationality, role, pos } of all(
       "SELECT * FROM bylines ORDER BY edition,pos",
@@ -219,10 +221,7 @@ function library(folder, demo = false, existingFile = "") {
         kind: require("./model.cjs").relationLabel(kind),
       });
     const catalog = Object.fromEntries(
-      all("SELECT * FROM topics ORDER BY pos").map((t) => [
-        t.name,
-        { name: t.title, note: t.description },
-      ]),
+      topics.map((t) => [t.name, { name: t.title, note: t.description }]),
     );
     return {
       topics: codes(catalog),

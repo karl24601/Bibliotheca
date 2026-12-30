@@ -1037,29 +1037,34 @@ export function connections(w: Work, works: Work[]) {
   });
 }
 export function combine(works: Work[], main: string, sources: string[]) {
-  const primary = works.find((w) => w.id === main)!;
+  const merged = new Set(sources);
+  const primary = works.find((w) => w.id === main);
   if (
     !primary ||
-    sources.includes(main) ||
+    merged.has(main) ||
     lang(primary.editions[0].language) === "未识别语言"
   )
     throw Error("请先确定主条目和语言。");
-  const entries = [primary, ...works.filter((w) => sources.includes(w.id))];
+  const entries = [primary, ...works.filter((w) => merged.has(w.id))];
   if (
     new Set(entries.flatMap((w) => w.editions.map((e) => lang(e.language))))
       .size !== 1
   )
     throw Error("不同语言请分别建档，在文献详情中建立对应关系。");
   return works
-    .filter((w) => !sources.includes(w.id))
+    .filter((w) => !merged.has(w.id))
     .map((w) => {
       const all = w.id === main ? entries : [w];
-      const links = all
-        .flatMap((v) => v.links)
-        .map((l) => (sources.includes(l.to) ? { ...l, to: main } : l))
-        .filter(
-          (l, i, a) => l.to !== w.id && a.findIndex((v) => v.to === l.to) === i,
-        );
+      const links: Link[] = [];
+      const seen = new Set([w.id]);
+      for (const entry of all) {
+        for (const link of entry.links) {
+          const to = merged.has(link.to) ? main : link.to;
+          if (seen.has(to)) continue;
+          seen.add(to);
+          links.push(to === link.to ? link : { ...link, to });
+        }
+      }
       return w.id !== main
         ? { ...w, links }
         : {
@@ -1099,9 +1104,10 @@ export function separate(
   ];
 }
 export function drop(works: Work[], ids: string[]) {
+  const removed = new Set(ids);
   return works
-    .filter((w) => !ids.includes(w.id))
-    .map((w) => ({ ...w, links: w.links.filter((l) => !ids.includes(l.to)) }));
+    .filter((w) => !removed.has(w.id))
+    .map((w) => ({ ...w, links: w.links.filter((l) => !removed.has(l.to)) }));
 }
 export function filesFor(works: Work[]) {
   return works.flatMap((w) =>

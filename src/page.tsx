@@ -910,13 +910,17 @@ export default function Page() {
       ? JSON.stringify(filter.hidden) !== JSON.stringify(filters.hidden)
       : !!v,
   ).length;
+  function matchesSearch(w: Work) {
+    if (!tokens.length) return true;
+    const value = haystack(w, data.catalog);
+    return tokens.every((token) => value.includes(token));
+  }
   const list = works.filter(
     (w) =>
       (page !== 2 || w.star) &&
       (page !== 3 || recent.includes(w.id)) &&
       (!domain || inside(w.topic, domain)) &&
-      (!tokens.length ||
-        tokens.every((t) => haystack(w, data.catalog).includes(t))) &&
+      matchesSearch(w) &&
       (!filter.type || filter.type === w.type) &&
       (!filter.tag || w.tags.includes(filter.tag)) &&
       !filter.hidden.includes(
