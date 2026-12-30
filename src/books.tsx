@@ -3,6 +3,9 @@ import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import {
   FolderOpen,
   X,
+  Check,
+  RotateCcw,
+  BookmarkCheck,
   Search,
   Settings,
   Trash2,
@@ -30,7 +33,12 @@ import {
   fileName,
   summary,
   defaultExtensions,
-  defaultNaming,
+  type NamingGroup,
+  validNaming,
+  languageOptions,
+  namingTemplate,
+  lang,
+  unknown,
 } from "./model";
 import { Modal, Empty } from "./ui";
 type Item = {
@@ -43,6 +51,7 @@ type Item = {
 type Active = Item & { match: string };
 type LibraryProps = {
   data: Data;
+  save: (d: Data) => void;
   open: (w: Work) => void;
   add: (e: Partial<Edition>) => void;
   selectedId?: string;
@@ -52,7 +61,13 @@ const clean = (e: any) =>
     /^Error invoking remote method .*?: Error: /,
     "",
   );
-export function LocalFiles({ data, open, add, selectedId }: LibraryProps) {
+export function LocalFiles({
+  data,
+  save,
+  open,
+  add,
+  selectedId,
+}: LibraryProps) {
   const [minimum, setMinimum] = useState(() => window.desktop.matchMinimum()),
     [preferences, configure] = useState(false);
   const [skipped, why] = useState<Record<string, string[]>>({});
@@ -153,7 +168,7 @@ export function LocalFiles({ data, open, add, selectedId }: LibraryProps) {
       ? fileName(
           index.get(f.match)!,
           f.name.slice(f.name.lastIndexOf(".")),
-          options.format,
+          options.naming,
         )
       : "";
   const available = rows.filter((f) => target(f) && target(f) !== f.name);
@@ -297,8 +312,8 @@ export function LocalFiles({ data, open, add, selectedId }: LibraryProps) {
             <button
               className="icon"
               disabled={busy}
-              title="设置"
-              aria-label="设置"
+              title="偏好设置"
+              aria-label="偏好设置"
               onClick={() => configure(true)}
             >
               <Settings />
@@ -511,10 +526,13 @@ export function LocalFiles({ data, open, add, selectedId }: LibraryProps) {
       )}
       {preferences && (
         <FileSettings
+          languages={data.terms.languages}
           minimum={minimum}
           options={options}
           close={() => configure(false)}
-          saved={(n, opts) => {
+          saved={(n, opts, languages) => {
+            if (languages.some((k) => !data.terms.languages.includes(k)))
+              save({ ...data, terms: { ...data.terms, languages } });
             saveOptions(opts);
             if (n !== minimum) {
               setMinimum(n);
@@ -619,23 +637,160 @@ const today = () => {
     .toISOString()
     .slice(0, 10);
 };
+function NamingEditor({
+  groups,
+  languages,
+  update,
+  add,
+}: {
+  groups: NamingGroup[];
+  languages: string[];
+  update: (g: NamingGroup[]) => void;
+  add: (v: string) => void;
+}) {
+  const [opened, open] = useState(-1);
+  const [creating, create] = useState(false);
+  const [text, write] = useState("");
+  const options = languageOptions(languages);
+  const rows = [...groups, { languages: [], format: "" }];
+  function toggle(i: number, v: string) {
+    const g = rows[i],
+      selected = g.languages.includes(v);
+    const next = rows.map((row, j) => ({
+      languages:
+        j === i && !selected
+          ? languageOptions([...options, v]).filter(
+              (k) => k === v || row.languages.includes(k),
+            )
+          : row.languages.filter((k) => k !== v),
+      format: j === i && !row.languages.length ? namingTemplate(v) : row.format,
+    }));
+    open(next.slice(0, i).filter((x) => x.languages.length).length);
+    update(next.filter((x) => x.languages.length));
+  }
+  return (
+    <div className="namingEditor stack">
+      <div className="namingLine">
+        <span>语言</span>
+        <span>命名格式</span>
+      </div>
+      {rows.map((g, i) => {
+        const title = g.languages.join("、") || "选择语言";
+        const v = lang(text);
+        function insert() {
+          if (v === unknown || v === "__create__") return;
+          add(v);
+          if (!g.languages.includes(v)) toggle(i, v);
+          write("");
+          create(false);
+        }
+        return (
+          <div key={i}>
+            <div className="namingLine">
+              <button
+                type="button"
+                className="folderToggle row"
+                aria-expanded={opened === i}
+                title={title}
+                onClick={() => {
+                  open(opened === i ? -1 : i);
+                  create(false);
+                  write("");
+                }}
+              >
+                <span>{title}</span>
+                <ChevronDown />
+              </button>
+              <input
+                aria-label="命名格式"
+                maxLength={200}
+                disabled={!g.languages.length}
+                value={g.format}
+                onChange={(e) =>
+                  update(
+                    groups.map((x, j) =>
+                      j === i ? { ...x, format: e.target.value } : x,
+                    ),
+                  )
+                }
+              />
+            </div>
+            {opened === i && (
+              <div className="namingChoices">
+                {options.map((k) => (
+                  <label className="row" key={k}>
+                    <input
+                      type="checkbox"
+                      checked={g.languages.includes(k)}
+                      onChange={() => toggle(i, k)}
+                    />
+                    {k}
+                  </label>
+                ))}
+                {creating ? (
+                  <div className="newChoice">
+                    <input
+                      aria-label="新语言"
+                      autoFocus
+                      value={text}
+                      maxLength={48}
+                      placeholder="新语言"
+                      onChange={(e) => write(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          insert();
+                        }
+                      }}
+                    />
+                    <button
+                      title="保存语言"
+                      disabled={v === unknown}
+                      onClick={insert}
+                    >
+                      <Check />
+                    </button>
+                    <button title="取消新增" onClick={() => create(false)}>
+                      <X />
+                    </button>
+                  </div>
+                ) : (
+                  <button className="link" onClick={() => create(true)}>
+                    ＋ 新增语言
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function FileSettings(
   props: { close: () => void } & (
     | { keysOnly: true }
     | {
         keysOnly?: false;
+        languages: string[];
         minimum: number;
         options: ScanOptions;
-        saved: (value: number, next: ScanOptions) => void;
+        saved: (value: number, next: ScanOptions, languages: string[]) => void;
       }
   ),
 ) {
   const { close, keysOnly } = props;
   const minimum = keysOnly ? 1 : props.minimum;
-  const initialFormat = keysOnly ? defaultNaming : props.options.format;
+  const initialNaming = keysOnly ? [] : props.options.naming;
   const [setting, settings] = useState(keysOnly ? 1 : 0),
     [draft, draftMinimum] = useState(String(minimum)),
-    [format, changeFormat] = useState(initialFormat),
+    [naming, changeNaming] = useState(initialNaming),
+    [namingDefaults, setDefaults] = useState(
+      keysOnly ? [] : props.options.namingDefaults,
+    ),
+    [revision, resetEditor] = useState(0),
+    [languages, updateLanguages] = useState(keysOnly ? [] : props.languages),
     [removed, remove] = useState<string[]>([]);
   const [keys, list] = useState<Key[]>([]),
     [name, write] = useState(""),
@@ -705,7 +860,7 @@ export function FileSettings(
   const validKey = !!token.trim() && validDate(expiry);
   const changed =
     draft !== String(minimum) ||
-    format !== initialFormat ||
+    naming !== initialNaming ||
     toolChanged ||
     removed.length > 0 ||
     editing;
@@ -714,7 +869,7 @@ export function FileSettings(
       ? 0
       : editing && !validKey
         ? 1
-        : !format.trim()
+        : naming.some((g) => !g.format.trim())
           ? 2
           : -1;
   const invalid = busy || badTab === setting || (setting === 1 && !changed);
@@ -745,9 +900,7 @@ export function FileSettings(
     wait(true);
     note("");
     try {
-      if (
-        !/主要责任者|作者|标题|版次|年份|出版社|丛书|语言|册数/.test(format)
-      ) {
+      if (!validNaming(naming)) {
         settings(2);
         throw Error("命名格式需包含书目字段");
       }
@@ -767,8 +920,12 @@ export function FileSettings(
           editing,
         });
       if (props.keysOnly) return close();
-      const next = window.desktop.fileOptions({ ...props.options, format });
-      props.saved(window.desktop.matchMinimum(+draft), next);
+      const next = window.desktop.fileOptions({
+        ...props.options,
+        naming,
+        namingDefaults,
+      });
+      props.saved(window.desktop.matchMinimum(+draft), next, languages);
     } catch (e) {
       note(clean(e));
       wait(false);
@@ -776,7 +933,7 @@ export function FileSettings(
   }
   return (
     <Modal
-      title={keysOnly ? "MinerU API" : "设置"}
+      title={keysOnly ? "MinerU API" : "偏好设置"}
       close={() => !busy && close()}
     >
       <div className="body stack">
@@ -813,16 +970,40 @@ export function FileSettings(
           </label>
         )}
         {setting === 2 && (
-          <label>
-            命名格式
-            <input
-              aria-label="命名格式"
-              autoFocus
-              maxLength={200}
-              value={format}
-              onChange={(e) => changeFormat(e.target.value)}
+          <>
+            <NamingEditor
+              key={revision}
+              groups={naming}
+              languages={languages}
+              update={changeNaming}
+              add={(v) => updateLanguages(languageOptions([...languages, v]))}
             />
-          </label>
+            <div className="between">
+              <button
+                className="link"
+                onClick={() => {
+                  changeNaming(namingDefaults);
+                  resetEditor(revision + 1);
+                  note("");
+                }}
+              >
+                <RotateCcw /> 重置为默认
+              </button>
+              <button
+                className="link"
+                disabled={
+                  !validNaming(naming) ||
+                  JSON.stringify(naming) === JSON.stringify(namingDefaults)
+                }
+                onClick={() => {
+                  setDefaults(naming);
+                  note("");
+                }}
+              >
+                <BookmarkCheck /> 设置为默认
+              </button>
+            </div>
+          </>
         )}
         {setting === 1 && (
           <>
@@ -964,11 +1145,6 @@ export function FileSettings(
         )}
       </div>
       <footer>
-        {setting === 2 && (
-          <button className="link" onClick={() => changeFormat(defaultNaming)}>
-            恢复默认
-          </button>
-        )}
         <div className="spacer" />
         <button disabled={busy} className="btn" onClick={close}>
           取消
@@ -1383,12 +1559,14 @@ function ResultHistory({
               <b className="word">
                 {file
                   ? r.start
-                    ? r.local && r.end === null && r.start === 1
-                      ? "整本"
-                      : "第 " +
-                        r.start +
-                        " – " +
-                        (r.end === null ? "末页" : r.end + " 页")
+                    ? r.end === r.start
+                      ? "第 " + r.start + " 页"
+                      : r.local && r.end === null && r.start === 1
+                        ? "整本"
+                        : "第 " +
+                          r.start +
+                          " – " +
+                          (r.end === null ? "末页" : r.end + " 页")
                     : "旧任务"
                   : r.name}
               </b>
@@ -1586,10 +1764,10 @@ function ScanSettings({
           )}
         </section>
         <section>
-          <div className="between">
+          <div className="between scanHeading">
             <h3>格式限制</h3>
             <button
-              className="link"
+              className="ocrDefault"
               onClick={() => set({ ...draft, extensions: defaultExtensions })}
             >
               恢复默认

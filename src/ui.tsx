@@ -394,7 +394,7 @@ export function MapView({
             <Plus />
           </button>
           <button
-            title="还原视图"
+            title="重置为默认"
             className="icon"
             onClick={() => {
               set(start());

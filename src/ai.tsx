@@ -9,6 +9,7 @@ import {
   SquarePen,
   Trash2,
   RotateCcw,
+  BookmarkCheck,
   Check,
   BookPlus,
   ChevronRight,
@@ -504,7 +505,7 @@ export function AISettings({
                   note("");
                 }}
               >
-                设置为默认
+                <BookmarkCheck /> 设置为默认
               </button>
             </div>
           </>

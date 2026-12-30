@@ -226,16 +226,10 @@ function library(folder, demo = false, existingFile = "") {
     );
     return {
       topics: codes(catalog),
-      countries: get("countries", []),
-      terms: {
-        ...get("terms"),
-        languages: require("./model.cjs").languageOrder(
-          (get("terms")?.languages || []).filter(
-            (k) => k !== "韩文" && k !== "未识别语言",
-          ),
-          true,
-        ),
-      },
+      ...require("./model.cjs").catalogOptions(
+        works,
+        get("terms")?.languages || [],
+      ),
       relations: require("./model.cjs").uniq([
         ...(get("relationDefaults", false)
           ? []

@@ -1,3 +1,4 @@
+import { LanguageChoice } from "./choice";
 import { Home } from "./home";
 import { TagFilter } from "./inputs";
 import { sample } from "./sample";
@@ -60,7 +61,7 @@ import {
   haystack,
   responsibilityLines,
   setRoleFormats,
-  commonLanguages,
+  languageOptions,
   summary,
   combine,
   drop,
@@ -636,7 +637,17 @@ export default function Page() {
   const [data, setData] = useState<Data>(initial),
     [error, setError] = useState("");
   const [, redraw] = useState(0);
-  const formatsChanged = () => redraw((n) => n + 1);
+  const formatsChanged = (languages?: string[]) => {
+    if (languages?.some((k) => !data.terms.languages.includes(k)))
+      save({
+        ...data,
+        terms: {
+          ...data.terms,
+          languages: languageOptions([...data.terms.languages, ...languages]),
+        },
+      });
+    redraw((n) => n + 1);
+  };
   const [autoBackups, configureBackups] = useState(false);
   const [destination, to] = useState("");
   const [localMatch, matchLocal] = useState("");
@@ -1412,26 +1423,38 @@ export default function Page() {
                                   ),
                                 ],
 
-                                ["language", "语言", commonLanguages],
+                                ["language", "语言", data.terms.languages],
                               ] as const
                             ).map(([k, label, values]) => (
                               <label key={k}>
                                 {label}
-                                <select
-                                  aria-label={label}
-                                  value={draft[k]}
-                                  onChange={(e) =>
-                                    editFilter({
-                                      ...draft,
-                                      [k]: e.target.value,
-                                    })
-                                  }
-                                >
-                                  <option value="">全部</option>
-                                  {values.map((v) => (
-                                    <option key={v}>{v}</option>
-                                  ))}
-                                </select>
+                                {k === "language" ? (
+                                  <LanguageChoice
+                                    placeholder="全部"
+                                    value={draft.language}
+                                    items={data.terms.languages}
+                                    add={(v) => formatsChanged([v])}
+                                    set={(v) =>
+                                      editFilter({ ...draft, language: v })
+                                    }
+                                  />
+                                ) : (
+                                  <select
+                                    aria-label={label}
+                                    value={draft[k]}
+                                    onChange={(e) =>
+                                      editFilter({
+                                        ...draft,
+                                        [k]: e.target.value,
+                                      })
+                                    }
+                                  >
+                                    <option value="">全部</option>
+                                    {values.map((v) => (
+                                      <option key={v}>{v}</option>
+                                    ))}
+                                  </select>
+                                )}
                               </label>
                             ))}
                           </div>

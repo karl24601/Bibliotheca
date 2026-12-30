@@ -1,6 +1,6 @@
-import { Choice } from "./choice";
-import { Search } from "lucide-react";
-import { uniq, parts, commonLanguages, summary, domainOption } from "./model";
+import { Choice, LanguageChoice } from "./choice";
+import { Search, LibraryBig } from "lucide-react";
+import { uniq, parts, languageOptions, summary, domainOption } from "./model";
 import { useState, useRef, useLayoutEffect, type ReactNode } from "react";
 import {
   ChevronDown,
@@ -205,16 +205,22 @@ export function Authors({ data, q, open, save, focus, focusOn }: Props) {
           <div className="between wrap">
             <h3>全部作品　{listed.length}</h3>
             <div className="row smallSelectors">
-              <select
-                aria-label="作品语言"
+              <LanguageChoice
+                label="作品语言"
+                items={data.terms.languages}
+                placeholder="全部语言"
                 value={language}
-                onChange={(e) => languageFilter(e.target.value)}
-              >
-                <option value="">全部语言</option>
-                {commonLanguages.map((k) => (
-                  <option key={k}>{k}</option>
-                ))}
-              </select>
+                set={languageFilter}
+                add={(v) =>
+                  save({
+                    ...data,
+                    terms: {
+                      ...data.terms,
+                      languages: languageOptions([...data.terms.languages, v]),
+                    },
+                  })
+                }
+              />
               <select
                 aria-label="文献类型"
                 value={form}
@@ -279,14 +285,14 @@ export function Authors({ data, q, open, save, focus, focusOn }: Props) {
               />
             </label>
             <label>
-              合并同一人的其他档案
+              合并其他档案
               <select value={other} onChange={(e) => merge(e.target.value)}>
                 <option value="">保持独立</option>
                 {people
                   .filter((p) => p.id !== a.id)
                   .map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name}　{p.works.length} 部
+                      {p.name}
                     </option>
                   ))}
               </select>
@@ -544,7 +550,7 @@ export function Domains({
               查看导图
             </button>
             <button className="btn smallBtn" onClick={() => nav(0, selected)}>
-              在文献总库中打开
+              <LibraryBig /> 在文献总库中打开
             </button>
           </div>
           {!!children(data, selected).length && (

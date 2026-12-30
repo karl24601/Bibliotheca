@@ -1,3 +1,4 @@
+import { LanguageChoice } from "./choice";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { Search, Check, Plus, Trash2, RotateCcw, X } from "lucide-react";
 import {
@@ -5,8 +6,10 @@ import {
   editionPattern,
   ordinal,
   lang,
-  commonLanguages,
-  labelsFor,
+  languageOptions,
+  roleLabel,
+  roleKey,
+  uniq,
   roleKeys,
   type RoleFormats,
   type EditionFormats,
@@ -301,12 +304,16 @@ export function AuthorMatch({
   );
 }
 export function DetailSettings({
+  languages,
+  creditRoles,
   language,
   initial,
   types,
   close,
   save,
 }: {
+  languages: string[];
+  creditRoles: string[];
   initial: NameRules;
   language: string;
   types: string[];
@@ -316,9 +323,15 @@ export function DetailSettings({
     kinds: string[],
     formats: EditionFormats,
     roles: RoleFormats,
+    languages: string[],
   ) => void;
 }) {
-  const current = commonLanguages.includes(lang(language))
+  const [allLanguages, updateLanguages] = useState(() =>
+    languageOptions(languages),
+  );
+  const addLanguage = (v: string) =>
+    updateLanguages(languageOptions([...allLanguages, v]));
+  const current = allLanguages.includes(lang(language))
     ? lang(language)
     : "中文";
   const [locale, select] = useState(current),
@@ -329,11 +342,9 @@ export function DetailSettings({
     [roles, changeRoles] = useState<RoleFormats>(() =>
       window.desktop.roleFormats(),
     );
-  const allLanguages = commonLanguages;
-  const [roleIndex, chooseRole] = useState(0);
-  const entries = Object.hasOwn(roles, roleLang)
-    ? roles[roleLang]
-    : labelsFor(roleLang, {});
+  const keys = uniq([...roleKeys, ...creditRoles.map(roleKey)]);
+  const [role, chooseRole] = useState(keys[0]);
+  const entries = Object.hasOwn(roles, roleLang) ? roles[roleLang] : {};
   const pattern = Object.hasOwn(formats, locale)
     ? formats[locale]
     : editionPattern(locale, {});
@@ -362,7 +373,7 @@ export function DetailSettings({
         <div className="between kindTitle">
           <h3>姓名识别</h3>
           <button
-            title="恢复默认规则"
+            title="重置为默认"
             className="icon"
             onClick={() => {
               edit({ ...defaultRules, givenFirst: rules.givenFirst });
@@ -407,7 +418,7 @@ export function DetailSettings({
             </small>
             <button
               className="icon"
-              title="恢复默认版次格式"
+              title="重置为默认"
               onClick={() => {
                 const next = { ...formats };
                 delete next[locale];
@@ -419,15 +430,13 @@ export function DetailSettings({
           </div>
         </div>
         <div className="rulePatterns">
-          <select
+          <LanguageChoice
+            label="版次语言"
             value={locale}
-            aria-label="版次语言"
-            onChange={(e) => select(e.target.value)}
-          >
-            {allLanguages.map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
+            items={allLanguages}
+            add={addLanguage}
+            set={select}
+          />
           <input
             aria-label="版次格式"
             maxLength={100}
@@ -441,7 +450,7 @@ export function DetailSettings({
           <h3>责任方式</h3>
           <button
             className="icon"
-            title="恢复默认责任方式"
+            title="重置为默认"
             onClick={() => {
               const copy = { ...roles };
               delete copy[roleLang];
@@ -452,37 +461,35 @@ export function DetailSettings({
           </button>
         </div>
         <div className="roleFormats">
-          <select
-            aria-label="责任方式语言"
+          <LanguageChoice
+            label="责任方式语言"
             value={roleLang}
-            onChange={(e) => chooseLang(e.target.value)}
+            items={allLanguages}
+            add={addLanguage}
+            set={chooseLang}
+          />
+          <select
+            aria-label="责任方式"
+            value={role}
+            onChange={(e) => chooseRole(e.target.value)}
           >
-            {allLanguages.map((k) => (
+            {keys.map((k) => (
               <option key={k}>{k}</option>
             ))}
           </select>
-          <select
-            aria-label="责任方式"
-            value={roleIndex}
-            onChange={(e) => chooseRole(+e.target.value)}
-          >
-            {roleKeys.map((v, i) => (
-              <option key={v} value={i}>
-                {v}
-              </option>
-            ))}
-          </select>
           <input
-            aria-label={"责任方式" + roleKeys[roleIndex]}
-            value={entries[roleIndex]}
+            aria-label={"责任方式" + role}
+            value={
+              Object.hasOwn(entries, role)
+                ? entries[role]
+                : roleLabel(roleLang, role, {})
+            }
             maxLength={52}
-            placeholder={labelsFor(roleLang, {})[roleIndex]}
+            placeholder={roleLabel(roleLang, role, {})}
             onChange={(e) =>
               changeRoles({
                 ...roles,
-                [roleLang]: entries.map((v, j) =>
-                  j === roleIndex ? e.target.value : v,
-                ),
+                [roleLang]: { ...entries, [role]: e.target.value },
               })
             }
           />
@@ -553,6 +560,7 @@ export function DetailSettings({
                     .filter(([, v]) => v),
                 ),
                 roles,
+                allLanguages,
               );
             } catch {
               warn("设置保存失败");

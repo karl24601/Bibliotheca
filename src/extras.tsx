@@ -307,25 +307,26 @@ export function Subscriptions({
           {modal && (
             <Modal title="识别设置" close={() => !checking && config(false)}>
               <div className="body stack">
-                <div className="between">
-                  <h3>默认识别规则</h3>
-                  <button
-                    className="icon"
-                    title="恢复默认识别规则"
-                    aria-label="恢复默认识别规则"
-                    disabled={checking}
-                    onClick={() => {
-                      divide(defaultFeedRules.split);
-                      edit(defaultFeedRules.pattern);
-                      warn("");
-                    }}
-                  >
-                    <RotateCcw />
-                  </button>
-                </div>
-                <label>
-                  分隔正则
+                <div className="stack feedRule">
+                  <div className="between">
+                    <h3>
+                      <label htmlFor="feedSplit">分隔正则</label>
+                    </h3>
+                    <button
+                      className="icon"
+                      title="重置为默认"
+                      aria-label="重置分隔正则为默认"
+                      disabled={checking}
+                      onClick={() => {
+                        divide(defaultFeedRules.split);
+                        warn("");
+                      }}
+                    >
+                      <RotateCcw />
+                    </button>
+                  </div>
                   <textarea
+                    id="feedSplit"
                     className="rssRegex"
                     rows={2}
                     spellCheck={false}
@@ -347,10 +348,27 @@ export function Subscriptions({
                       }
                     }}
                   />
-                </label>
-                <label>
-                  保留正则
+                </div>
+                <div className="stack feedRule">
+                  <div className="between">
+                    <h3>
+                      <label htmlFor="feedPattern">保留正则</label>
+                    </h3>
+                    <button
+                      className="icon"
+                      title="重置为默认"
+                      aria-label="重置保留正则为默认"
+                      disabled={checking}
+                      onClick={() => {
+                        edit(defaultFeedRules.pattern);
+                        warn("");
+                      }}
+                    >
+                      <RotateCcw />
+                    </button>
+                  </div>
                   <textarea
+                    id="feedPattern"
                     className="rssRegex"
                     rows={4}
                     aria-label="保留正则"
@@ -372,7 +390,7 @@ export function Subscriptions({
                       }
                     }}
                   />
-                </label>
+                </div>
                 {problem && (
                   <span className="warn" role="alert">
                     {problem}

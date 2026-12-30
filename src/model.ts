@@ -1,4 +1,10 @@
-import { lang, languageOrder, detectLanguage, unknown } from "./language";
+import {
+  lang,
+  languageOrder,
+  languageOptions,
+  detectLanguage,
+  unknown,
+} from "./language";
 export * from "./language";
 export * from "./responsibility";
 export * from "./citationRules";
@@ -74,23 +80,6 @@ export type Data = {
 };
 export const types = ["教科书", "专著", "评注"];
 export const roles = ["译者", "校对者", "注释者"];
-export const nationalities = [
-  "中国",
-  "英国",
-  "美国",
-  "德国",
-  "法国",
-  "日本",
-  "意大利",
-  "奥地利",
-  "荷兰",
-  "俄罗斯",
-  "瑞士",
-  "加拿大",
-  "澳大利亚",
-  "韩国",
-  "西班牙",
-];
 export const defaultRelations = ["文献译介", "理论回应"];
 export const relationLabel = (k: string) => (k === "对应语种" ? "文献译介" : k);
 const legacyKinds = ["对应语种", "对照阅读", "引用", "理论回应", "延伸阅读"];
@@ -123,6 +112,10 @@ export function editionNumber(input: unknown) {
   return total + d > 0 && total + d <= 9999 ? String(total + d) : "";
 }
 export type EditionFormats = Record<string, string>;
+// Book citation examples: RUC Law, Nagasaki University Library, Chicago,
+// Heidelberg Law, Presses de l’Université de Montréal, HAN APA, Bologna LDT,
+// UNI APA, IPBeja and StGMU GOST. For classical works use the edition of
+// the printed book (Oxford Classics ed. 2, Athens APA 2η έκδ.).
 export const defaultFormats: EditionFormats = {
   中文: "第 {n} 版",
   日文: "第 {n} 版",
@@ -133,7 +126,7 @@ export const defaultFormats: EditionFormats = {
   西班牙文: "{n}.ª ed.",
   葡萄牙文: "{n}.ª ed.",
   俄文: "{n}-е изд.",
-  古希腊文: "ἔκδ. {n}",
+  古希腊文: "{n}η έκδ.",
   荷兰文: "{n}e druk",
   拉丁文: "ed. {n}",
 };
@@ -297,7 +290,7 @@ export const empty = (): Data => ({
   catalog: structuredClone(scheme),
   topics: codes(scheme),
   feeds: [],
-  countries: [...nationalities],
+  countries: [],
   relations: [...defaultRelations],
   terms: {
     forms: [...types],
@@ -931,13 +924,43 @@ export function migrate(d: any): Data {
     works,
     feeds: d.feeds,
     ...backupRules(d.rssRules),
-    countries: d.countries || nationalities,
+    countries: d.countries || [],
     terms: d.terms || empty().terms,
     relations: d.terms
       ? d.relations || []
       : (d.relations || []).filter((k: string) => !legacyKinds.includes(k)),
     aliases: d.aliases || {},
   });
+}
+// Derive optional values from all saved editions, including volume credits.
+export function catalogOptions(works: Work[], languages: string[]) {
+  return {
+    terms: {
+      forms: uniq([
+        ...types,
+        ...works.map((w) => w.type).filter((t) => t !== "其他"),
+      ]),
+      languages: languageOptions(languages),
+      roles: uniq([
+        ...roles,
+        ...works
+          .flatMap((w) =>
+            w.editions.flatMap((e) =>
+              [e, ...e.volumes].flatMap((v) =>
+                credits(v.credit).map((c) => c.role),
+              ),
+            ),
+          )
+          .filter((t) => !["评者", "其他责任者"].includes(t)),
+      ]),
+      tags: uniq(works.flatMap((w) => w.tags)),
+    },
+    countries: uniq([
+      ...works.flatMap((w) =>
+        w.editions.flatMap((e) => e.people.map((p) => p.nation)),
+      ),
+    ]),
+  };
 }
 export function organize(d: Data): Data {
   const works = assignPeople(
@@ -961,39 +984,7 @@ export function organize(d: Data): Data {
     ...d,
     works,
     aliases,
-    terms: {
-      forms: uniq([
-        ...types,
-        ...(d.terms?.forms || []),
-        ...works.map((w) => w.type).filter((t) => t !== "其他"),
-      ]),
-      languages: languageOrder(
-        [...(d.terms?.languages || empty().terms.languages)].filter(
-          (k) => lang(k) !== unknown,
-        ),
-        true,
-      ),
-      roles: uniq([
-        ...roles,
-        ...(d.terms?.roles || []),
-        ...works
-          .flatMap((w) =>
-            w.editions.flatMap((e) =>
-              [e, ...e.volumes].flatMap((v) =>
-                credits(v.credit).map((c) => c.role),
-              ),
-            ),
-          )
-          .filter((t) => !["评者", "其他责任者"].includes(t)),
-      ]),
-      tags: uniq(works.flatMap((w) => w.tags)),
-    },
-    countries: uniq([
-      ...(d.countries || nationalities),
-      ...works.flatMap((w) =>
-        w.editions.flatMap((e) => e.people.map((p) => p.nation)),
-      ),
-    ]),
+    ...catalogOptions(works, d.terms?.languages || []),
     relations: uniq([
       ...(d.relations || []).map(relationLabel),
       ...works.flatMap((w) => w.links.map((l) => l.kind)),
@@ -1130,7 +1121,70 @@ export function filesFor(works: Work[]) {
   );
 }
 
-export const defaultNaming = "作者 - 标题 - 版次 - 年份";
+export const defaultNaming = "{主要责任者}：《{标题}》（{年份}年第{版次}版）";
+export const westernNaming = "{主要责任者}, {标题}, {年份}, {版次}";
+export type NamingGroup = { languages: string[]; format: string };
+export function namingGroups(previous?: string): NamingGroup[] {
+  const custom =
+    previous &&
+    previous !== "作者 - 标题 - 版次 - 年份" &&
+    previous !== defaultNaming
+      ? previous.replaceAll("作者", "主要责任者")
+      : "";
+  return [
+    { languages: ["中文", "日文"], format: custom || defaultNaming },
+    {
+      languages: ["英文", "德文", "法文", "意大利文", "拉丁文"],
+      format: custom || westernNaming,
+    },
+  ];
+}
+export function validNaming(groups: NamingGroup[]) {
+  if (!Array.isArray(groups)) return false;
+  const seen = new Set<string>();
+  return groups.every(
+    (g) =>
+      g &&
+      Array.isArray(g.languages) &&
+      g.languages.length &&
+      g.languages.every((v: string) => {
+        if (typeof v !== "string" || !v.trim() || seen.has(lang(v)))
+          return false;
+        seen.add(lang(v));
+        return true;
+      }) &&
+      typeof g.format === "string" &&
+      g.format.length <= 200 &&
+      /主要责任者|标题|版次|年份|出版社|丛书|语言|册数/.test(g.format),
+  );
+}
+export function namingTemplate(language: string) {
+  return [
+    "英文",
+    "德文",
+    "法文",
+    "荷兰文",
+    "意大利文",
+    "西班牙文",
+    "葡萄牙文",
+    "俄文",
+    "拉丁文",
+    "古希腊文",
+  ].includes(lang(language))
+    ? westernNaming
+    : defaultNaming;
+}
+function spaced(v: string) {
+  return v
+    .replace(
+      /([\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}])\s*([\p{sc=Latin}\p{sc=Greek}\p{sc=Cyrillic}0-9])/gu,
+      "$1 $2",
+    )
+    .replace(
+      /([\p{sc=Latin}\p{sc=Greek}\p{sc=Cyrillic}0-9])\s*([\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}])/gu,
+      "$1 $2",
+    );
+}
 export const defaultExtensions =
   "PDF、EPUB、MOBI、AZW3、CAJ、TXT、DOC、DOCX、DJVU";
 export function extensions(raw: string) {
@@ -1147,32 +1201,64 @@ export function extensions(raw: string) {
     throw Error("文件格式无效");
   return values;
 }
-export function fileName(e: Edition, ext: string, format = defaultNaming) {
+export function fileName(
+  e: Edition,
+  ext: string,
+  rules: NamingGroup[] | string = [],
+) {
+  const format =
+    typeof rules === "string"
+      ? rules
+      : rules.find((g) => g.languages.includes(lang(e.language)))?.format ||
+        namingTemplate(e.language);
+  const east = format === defaultNaming;
+  const names = e.people?.map((p) => p.name.trim()).filter(Boolean);
+  const author = (
+    names?.length ? names.join(east ? "、" : ", ") : e.author
+  ).replace(/\s*[·・‧･]\s*/gu, "·");
+  const edition =
+    Number(editionNumber(e.edition)) > 1 ? ordinal(e.edition, e.language) : "";
   const map: Record<string, string> = {
-    作者: e.author,
-    主要责任者: e.author,
+    主要责任者: author,
     标题: e.title,
-    版次: ordinal(e.edition, e.language),
+    版次: edition,
     年份: e.year,
     出版社: e.publisher,
     丛书: e.series,
     语言: e.language,
     册数: String(e.volumes.length || 1),
   };
-  const base =
-    format === defaultNaming
-      ? [e.author, e.title, map.版次, e.year].filter(Boolean).join(" - ")
+  const details = (e.year ? e.year + " 年" : "") + edition;
+  const base = east
+    ? (author ? author + "：" : "") +
+      "《" +
+      e.title +
+      "》" +
+      (details ? "（" + details + "）" : "")
+    : format === westernNaming
+      ? [author, e.title, e.year, edition].filter(Boolean).join(", ")
       : format
+          .replace(/第\s*\{版次\}\s*版/g, "{版次}")
           .replace(
-            /\{?(主要责任者|作者|标题|版次|年份|出版社|丛书|语言|册数)\}?/g,
+            /\{?(主要责任者|标题|版次|年份|出版社|丛书|语言|册数)\}?/g,
             (_, key: string) => map[key] || "",
           )
-          .trim();
-  const safe = base
+          .replace(/（\s*）|\(\s*\)/g, "")
+          .replace(/(?:\s*[,，、-])+\s*$/g, "");
+  const clean = spaced(base)
     .replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")
-    .trim()
-    .slice(0, 110)
-    .replace(/[. ]+$/, "");
+    .trim();
+  // Preserve complete Unicode characters within a cross-platform filename component.
+  let safe = "",
+    left = 255 - new TextEncoder().encode(ext).length;
+  for (const c of clean) {
+    const cp = c.codePointAt(0)!;
+    left -= cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+    if (left < 0) break;
+    safe += c;
+  }
+  // Share a final abbreviation point with the extension separator (ed.pdf).
+  if (ext) safe = safe.replace(/[. ]+$/, "");
   if (!safe || /^(con|prn|aux|nul|com\d|lpt\d)(?:$|\.)/i.test(safe))
     return "_" + safe + ext;
   return safe + ext;

@@ -3,8 +3,8 @@ import { credits } from "./names";
 import type { Edition } from "./model";
 
 export const roleKeys = ["著", "编", "译", "校", "注"];
-export type RoleFormats = Record<string, string[]>;
-export const roleDefaults: RoleFormats = {
+export type RoleFormats = Record<string, Record<string, string>>;
+export const roleDefaults: Record<string, string[]> = {
   中文: roleKeys,
   日文: ["著", "編", "訳", "校訂", "注釈"],
   英文: ["Author", "Editor", "Translator", "Proofreader", "Annotator"],
@@ -31,32 +31,47 @@ export const roleDefaults: RoleFormats = {
   拉丁文: ["Auctor", "Editor", "Interpres", "Corrector", "Annotator"],
 };
 let active: RoleFormats = {};
-export function setRoleFormats(formats: RoleFormats) {
-  if (
-    !formats ||
-    typeof formats !== "object" ||
-    Array.isArray(formats) ||
-    Object.entries(formats).some(
-      ([k, v]) =>
-        !k.trim() ||
-        !Array.isArray(v) ||
-        v.length !== 5 ||
-        v.some((x) => typeof x !== "string" || x.length > 52),
-    )
-  )
+// Store labels by role, so pruning an unused custom role cannot shift another label.
+export function setRoleFormats(
+  formats: Record<string, string[] | Record<string, string>>,
+) {
+  if (!formats || typeof formats !== "object" || Array.isArray(formats))
     throw Error("责任方式无效");
   return (active = Object.fromEntries(
-    Object.entries(formats).map(([k, v]) => [lang(k), v]),
+    Object.entries(formats).map(([k, v]) => {
+      if (
+        !k.trim() ||
+        !v ||
+        typeof v !== "object" ||
+        (Array.isArray(v) && v.length !== roleKeys.length) ||
+        Object.values(v).some((x) => typeof x !== "string" || x.length > 52)
+      )
+        throw Error("责任方式无效");
+      return [
+        lang(k),
+        Array.isArray(v)
+          ? Object.fromEntries(v.map((x, i) => [roleKeys[i], x]))
+          : v,
+      ];
+    }),
   ));
 }
-export function labelsFor(language: string, formats: RoleFormats = active) {
-  const key = lang(language);
-  return roleKeys.map(
-    (fallback, i) =>
-      (Object.hasOwn(formats, key) && formats[key][i]?.trim()) ||
-      (Object.hasOwn(roleDefaults, key) && roleDefaults[key][i]) ||
-      fallback,
+export function roleLabel(
+  language: string,
+  role: string,
+  formats: RoleFormats = active,
+) {
+  const key = lang(language),
+    group = Object.hasOwn(formats, key) ? formats[key] : {};
+  return (
+    (Object.hasOwn(group, role) && group[role].trim()) ||
+    (Object.hasOwn(roleDefaults, key) &&
+      roleDefaults[key][roleKeys.indexOf(role)]) ||
+    role
   );
+}
+export function labelsFor(language: string, formats: RoleFormats = active) {
+  return roleKeys.map((k) => roleLabel(language, k, formats));
 }
 const short: Record<string, string> = {
   译者: "译",
@@ -72,10 +87,8 @@ export function roleKey(role: string) {
 // CSV uses the catalog's short codes unless the user has edited the role.
 export function csvRole(language: string, role: string) {
   const key = roleKey(role),
-    i = roleKeys.indexOf(key);
-  if (i < 0) return key;
-  const text = labelsFor(language)[i];
-  return text !== labelsFor(language, {})[i] ? text : key;
+    text = roleLabel(language, key);
+  return text !== roleLabel(language, key, {}) ? text : key;
 }
 // CSL "et-al" terms for the built-in languages (Greek uses el-GR).
 // Truncation affects the display only. All names remain available for export.
@@ -122,7 +135,6 @@ export function primaryNames(e: Edition) {
   return people.map((p) => p.name.trim()).join(separator) + suffix;
 }
 export function responsibilityLines(e: Edition) {
-  const labels = labelsFor(e.language);
   return [e.people, credits(e.credit)].flatMap((rows, section) => {
     const grouped = new Map<string, { name: string; id: string }[]>();
     for (const p of rows) {
@@ -135,7 +147,7 @@ export function responsibilityLines(e: Edition) {
     }
     return Array.from(grouped, ([k, people]) => ({
       section,
-      role: labels[roleKeys.indexOf(k)] || k,
+      role: roleLabel(e.language, k),
       ...abbreviated(people, e.language),
     }));
   });

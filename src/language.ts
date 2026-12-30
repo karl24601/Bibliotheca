@@ -1,5 +1,6 @@
 import { francAll } from "franc-min";
 export const unknown = "未识别语言";
+// Only citation templates have their own, shorter language list.
 export const commonLanguages = [
   "中文",
   "日文",
@@ -80,6 +81,8 @@ export function languageOrder(xs: string[], includeDefault = false) {
     k === unknown ? 999 : builtIn.includes(k) ? builtIn.indexOf(k) : 100;
   return seq.sort((a, b) => rank(a) - rank(b));
 }
+export const languageOptions = (items: string[]) =>
+  languageOrder(items, true).filter((k) => k !== unknown);
 const signals: Record<string, RegExp> = {
   英文: /\b(the|of|with|without|in the|and|for|on|by|law|justice|laws|rights|handbook|property|history|legal|theory|introduction|understanding|book|review|contract|press)\b/gi,
   德文: /[äöüß]|\b(der|die|das|eines?|des|und|für|im|vom|zum|zur|dem|am|aus|mit|eine|verlag|kommentar|bgb|grundkurs|handbuch|recht|gesetz|einführung|rechts|deutsch|kapital)\b|\w*(?:recht|gesetz|lehre|buch|rechtswissenschaft|rechtlichen?)\b/gi,

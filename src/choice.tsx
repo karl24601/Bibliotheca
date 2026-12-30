@@ -1,6 +1,8 @@
+import { lang, languageOptions, unknown } from "./language";
 import { useState } from "react";
 import { Check, X } from "lucide-react";
 export function Choice({
+  label,
   items,
   value,
   set,
@@ -9,6 +11,7 @@ export function Choice({
   placeholder,
   disabled = false,
 }: {
+  label?: string;
   items: string[];
   value: string;
   set: (v: string) => void;
@@ -20,7 +23,8 @@ export function Choice({
   const [adding, start] = useState(false),
     [text, write] = useState("");
   function save() {
-    const v = text.trim();
+    const v = kind === "语言" ? lang(text) : text.trim();
+    if (kind === "语言" && v === unknown) return;
     if (!v || v === "__create__" || (kind === "责任方式" && /[;；:：]/.test(v)))
       return;
     add(v);
@@ -70,7 +74,7 @@ export function Choice({
     );
   return (
     <select
-      aria-label={kind}
+      aria-label={label || kind}
       disabled={disabled}
       value={value}
       onChange={(e) =>
@@ -89,4 +93,10 @@ export function Choice({
       </option>
     </select>
   );
+}
+
+export function LanguageChoice(
+  props: Omit<Parameters<typeof Choice>[0], "kind">,
+) {
+  return <Choice {...props} kind="语言" items={languageOptions(props.items)} />;
 }

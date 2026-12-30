@@ -2,7 +2,7 @@ import { CitationSettings } from "./citationSettings";
 import { targetURL, bookSource } from "./sources";
 import { Suggest, AuthorMatch, DetailSettings } from "./inputs";
 import { splitNames, findAuthor, type Profile, type NameRules } from "./model";
-import { Choice } from "./choice";
+import { Choice, LanguageChoice } from "./choice";
 import {
   newWork,
   renumber,
@@ -13,8 +13,7 @@ import {
   setRoleFormats,
   type RoleFormats,
   detectLanguage,
-  languageOrder,
-  commonLanguages,
+  languageOptions,
   summary,
   hasDuplicate,
   unknown,
@@ -92,7 +91,7 @@ type EditProps = Close & {
     removed?: string[],
     editionId?: string,
   ) => void;
-  formatsChanged: () => void;
+  formatsChanged: (languages?: string[]) => void;
   star?: WFn;
   open?: (w: Work, index: number) => void;
   back?: () => void;
@@ -586,6 +585,7 @@ export function Editor({
     kinds: string[],
     formats: EditionFormats,
     roleFormats: RoleFormats,
+    languages: string[],
   ) {
     const deleted = relations.filter((k) => !kinds.includes(k));
     const affected = data.works.reduce(
@@ -600,7 +600,8 @@ export function Editor({
     setRules(window.desktop.nameRules(rules));
     setEditionFormats(window.desktop.editionFormats(formats));
     setRoleFormats(window.desktop.roleFormats(roleFormats));
-    formatsChanged();
+    setDict({ ...dict, languages });
+    formatsChanged(languages);
     setRelations(kinds);
     if (deleted.includes(kind)) select("");
     removeKinds(
@@ -812,14 +813,8 @@ export function Editor({
                 <tr>
                   <th>语言</th>
                   <td>
-                    <Choice
-                      kind="语言"
-                      items={languageOrder(
-                        dict.languages.filter(
-                          (k) => k !== unknown && k !== "韩文",
-                        ),
-                        true,
-                      )}
+                    <LanguageChoice
+                      items={dict.languages}
                       value={e.language}
                       add={addTerm("languages")}
                       set={(v) => {
@@ -1316,6 +1311,8 @@ export function Editor({
       )}
       {manage && (
         <DetailSettings
+          languages={dict.languages}
+          creditRoles={dict.roles}
           types={relations}
           language={e.language}
           initial={rules}
@@ -1327,20 +1324,16 @@ export function Editor({
         <Modal title="拆分" close={() => divide(false)}>
           <div className="body stack">
             <b>{summary(e)}</b>
-            <select
-              aria-label="拆分后的语言"
+            <LanguageChoice
+              label="拆分后的语言"
+              items={dict.languages}
               value={language}
-              onChange={(e) => change(e.target.value)}
-            >
-              {!commonLanguages.includes(language) && (
-                <option hidden value={language}>
-                  {language}
-                </option>
-              )}
-              {commonLanguages.map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
+              add={(v) => {
+                addTerm("languages")(v);
+                formatsChanged(languageOptions([...dict.languages, v]));
+              }}
+              set={change}
+            />
           </div>
           <footer>
             <button className="btn" onClick={() => divide(false)}>
@@ -1661,7 +1654,7 @@ export function Importer({
   submit: EditProps["submit"];
   pick: ChooseRecord;
   batch?: boolean;
-  formatsChanged: () => void;
+  formatsChanged: (languages?: string[]) => void;
 }) {
   const [manual, setManual] = useState<Work | null>(null);
   const [mode, set] = useState(batch ? 1 : 0),
@@ -1857,7 +1850,7 @@ export function Importer({
                     disabled={!text.trim()}
                     onClick={() => preview(text)}
                   >
-                    识别书目
+                    识别引文
                   </button>
                 </>
               )}

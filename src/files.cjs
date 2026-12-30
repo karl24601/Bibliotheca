@@ -5,7 +5,8 @@ const fs = require("node:fs/promises"),
 const {
   fileName: nameFor,
   smartMatch,
-  defaultNaming,
+  namingGroups,
+  validNaming,
   defaultExtensions,
   extensions,
 } = require("./model.cjs");
@@ -68,13 +69,9 @@ function catalogue(db, syncSources) {
   const options = (values) => {
     if (values !== undefined) {
       if (scanning || renaming) throw Error("目录正在处理中");
-      if (
-        typeof values.format !== "string" ||
-        values.format.length > 200 ||
-        !/主要责任者|作者|标题|版次|年份|出版社|丛书|语言|册数/.test(
-          values.format,
-        )
-      )
+      const naming = values.naming ?? options().naming;
+      const namingDefaults = values.namingDefaults ?? options().namingDefaults;
+      if (!validNaming(naming) || !validNaming(namingDefaults))
         throw Error("命名格式需包含书目字段");
       if (
         typeof values.extensions !== "string" ||
@@ -115,15 +112,23 @@ function catalogue(db, syncSources) {
       db.set("fileOptions", {
         recursive,
         subfolders: [...new Set(selected)],
-        format: values.format.trim(),
+        namingDefaults: namingDefaults.map((g) => ({
+          ...g,
+          format: g.format.trim(),
+        })),
+        naming: naming.map((g) => ({ ...g, format: g.format.trim() })),
         extensions: extensions(values.extensions)
           .map((k) => k.toUpperCase())
           .join("、"),
       });
     }
-    const { subfolder, subfolders, ...saved } = db.get("fileOptions", {});
+    const { subfolder, subfolders, format, ...saved } = db.get(
+      "fileOptions",
+      {},
+    );
     return {
-      format: defaultNaming,
+      naming: namingGroups(format),
+      namingDefaults: namingGroups(),
       extensions: defaultExtensions,
       recursive: true,
       ...saved,
@@ -327,7 +332,7 @@ function catalogue(db, syncSources) {
           const ed = editions.get(row.edition);
           if (
             !ed ||
-            nameFor(ed, path.extname(f.name), options().format) !==
+            nameFor(ed, path.extname(f.name), options().naming) !==
               row.target ||
             !accepts(row.target) ||
             path.basename(row.target) !== row.target

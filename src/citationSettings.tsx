@@ -95,7 +95,7 @@ export function CitationSettings({
             ) : (
               <button
                 className="icon"
-                title="恢复默认引用规则"
+                title="重置为默认"
                 onClick={() =>
                   change({
                     ...rules,
@@ -178,7 +178,7 @@ export function CitationSettings({
           <h3>排除规则</h3>
           <button
             className="icon"
-            title="恢复默认排除规则"
+            title="重置为默认"
             onClick={() =>
               change({
                 ...rules,

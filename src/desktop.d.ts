@@ -83,14 +83,16 @@ interface Window {
     };
     subfolders(): Promise<string[]>;
     fileOptions(v?: {
-      format: string;
+      namingDefaults?: import("./model").NamingGroup[];
+      naming?: import("./model").NamingGroup[];
       extensions: string;
       recursive?: boolean;
       subfolders?: string[];
     }): {
       recursive: boolean;
       subfolders: string[];
-      format: string;
+      namingDefaults: import("./model").NamingGroup[];
+      naming: import("./model").NamingGroup[];
       extensions: string;
     };
     fontList(): Promise<string[]>;
