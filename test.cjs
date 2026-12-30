@@ -467,6 +467,10 @@ async function testVersion5() {
       h = start();
       const [local] = await h.act({ op: "list", source: item.full });
       assert.equal(job, local.id);
+      assert.match(
+        path.basename(path.dirname(local.location)),
+        /^本地图书-all-[a-f0-9]{8}$/,
+      );
       assert(local.local && local.exists && !local.batch && !local.keyId);
       assert.equal(fs.readFileSync(local.location, "utf8"), content);
       assert.deepEqual(fs.readdirSync(path.dirname(local.location)).sort(), [
@@ -530,6 +534,11 @@ async function testVersion5() {
       await h.tick();
       const [saved] = await h.act({ op: "list" });
       assert(!h.working && saved.id === uploaded.job && saved.exists);
+      assert.match(
+        path.basename(path.dirname(saved.location)),
+        /^本地图书-p1-5-[a-f0-9]{8}$/,
+      );
+      assert.equal(saved.batch, "pending-1");
       await h.act({ op: "delete", id: saved.id });
       console.log(
         "PASS background OCR tracking, deduplication, failure and cloud completion",
@@ -554,7 +563,12 @@ async function testVersion5() {
       );
       fs.mkdirSync(old);
       fs.writeFileSync(path.join(old, "markdown.md"), "原文");
-      const unrelated = path.join(folder, "OCR", "Personal", "笔记");
+      const unrelated = path.join(
+        folder,
+        "OCR",
+        "Personal",
+        "笔记-p1-3-20261230",
+      );
       fs.mkdirSync(unrelated);
       fs.writeFileSync(path.join(unrelated, "markdown.md"), "其他");
       await f.scan("");
@@ -605,6 +619,8 @@ async function testVersion5() {
     h = start();
     const rows = await h.act({ op: "list", source: item.full });
     assert(rows.every((j) => j.exists));
+    assert.equal(rows.find((j) => j.id === a.id).batch, "ab");
+    assert.equal(rows.find((j) => j.id === b.id).batch, "cd");
     assert.notEqual(rows[0].location, rows[1].location);
     for (const r of rows)
       assert.equal(fs.readFileSync(r.location, "utf8"), content);
