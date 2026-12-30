@@ -13,6 +13,7 @@ for (const file of [
   "vault.cjs",
   "results.cjs",
   "reading.cjs",
+  "cloud-notes.cjs",
   "mineru.cjs",
   "database.cjs",
   "libraries.cjs",

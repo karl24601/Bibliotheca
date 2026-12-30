@@ -1,7 +1,6 @@
 "use strict";
 const fs = require("node:fs"),
   path = require("node:path"),
-  os = require("node:os"),
   assert = require("node:assert/strict");
 const { DatabaseSync } = require("node:sqlite");
 const { buildSync } = require("esbuild");
@@ -37,6 +36,166 @@ const { diagram } = require(path.join(tmp, "diagram.cjs"));
 const { csv, ris, zotero, zoteroPath, readRecords, parseCitation } = require(
   path.join(tmp, "transfer.cjs"),
 );
+function testCloudNotes() {
+  const { cloudNotes } = require("./build/app/cloud-notes.cjs");
+  const dir = fs.mkdtempSync(path.join(tmp, "云端 脚注-"));
+  const wrap = (s) =>
+    '<small><span class="docvortex-page-footnote" data-block-type="page_footnote" style="color:#6b7280">' +
+    s +
+    "</span></small>";
+  const body = (text) => ({ type: "text", text });
+  const note = (text) => ({ type: "page_footnote", text });
+  function run(md, files) {
+    for (const [name, json] of Object.entries(files))
+      fs.writeFileSync(
+        path.join(dir, name),
+        typeof json === "string" ? json : JSON.stringify(json),
+      );
+    return cloudNotes({ entry: "full.md", md, files: Object.keys(files) }, dir);
+  }
+  const sample = "正文。①还有（1）和（2）。";
+  const raised = sample.replace("①", "<sup>①</sup>");
+  const a = "① 注釈（上）2 頁以下。",
+    b = "① 実例 B。";
+  const doc = {
+    "document_content_list.json": [
+      body(sample),
+      note(a),
+      { type: "footer", text: "页脚" },
+      { type: "table_footnote", text: "表注" },
+      { type: "image_footnote", text: "图注" },
+      { ...body(sample), page_idx: 1 },
+      { ...note(b), page_idx: 1 },
+    ],
+  };
+  const out = [raised, wrap(a), raised, wrap(b)].join("\n\n");
+  assert.equal(run(sample + "\n\n" + sample, doc), out);
+  assert.equal(run(out, doc), out);
+  assert.equal(run([raised, wrap(a), sample].join("\n\n"), doc), out);
+  assert.equal(
+    run(sample, { "content_list.json": [body(sample), note(a), note(a)] }),
+    raised + "\n\n" + wrap(a),
+  );
+  const items = [body(sample), note(a)];
+  assert.equal(
+    run(sample, {
+      "layout.json": {
+        pdf_info: [
+          {
+            para_blocks: [body(sample)],
+            discarded_blocks: [
+              { type: "page_footnote", lines: [{ spans: [{ content: a }] }] },
+            ],
+          },
+        ],
+      },
+      "content_list.json": items,
+    }),
+    raised + "\n\n" + wrap(a),
+  );
+  assert.equal(
+    run(sample, {
+      "content_list_v2.json": [
+        [
+          {
+            type: "paragraph",
+            content: { paragraph_content: [{ content: sample }] },
+          },
+          {
+            type: "page_footnote",
+            content: { page_footnote_content: [{ content: a }] },
+          },
+        ],
+      ],
+    }),
+    raised + "\n\n" + wrap(a),
+  );
+  const discarded = (text, y) => ({
+    type: "discarded",
+    bbox: [20, y, 980, y + 40],
+    text,
+  });
+  const old = {
+    "content_list.json": [
+      body(sample),
+      discarded("① 页眉", 10),
+      discarded("52", 950),
+      discarded("（1）项目", 870),
+      discarded("② 未见对应标记", 835),
+      discarded(a, 810),
+    ],
+  };
+  assert.equal(run(sample, old), raised + "\n\n" + wrap(a));
+  for (const m of ["（1）", "(1)", "〔1〕", "1", "⑧", "*", "ⅳ"]) {
+    const prose = "正文中的" + m + "与" + m + "不动。";
+    assert.equal(
+      run(prose, {
+        "structured_content.json": {
+          pages: [
+            {
+              blocks: [
+                body(prose),
+                { type: "page_footnote", content: m + " 原文" },
+              ],
+            },
+          ],
+        },
+      }),
+      prose + "\n\n" + wrap(m + " 原文"),
+    );
+  }
+  assert.equal(
+    run(sample, { "layout.json": "{", "other.json": items }),
+    sample,
+  );
+  assert.equal(
+    run(sample, {
+      "content_list.json": [body(sample), { type: "footer", text: "文字" }],
+    }),
+    sample,
+  );
+  assert.equal(
+    run("正文", {
+      "content_list.json": [note("① A <img src=x onerror=bad> & B")],
+    }),
+    "正文\n\n" + wrap("① A &lt;img src=x onerror=bad&gt; &amp; B"),
+  );
+  assert.equal(
+    run("段末<sup>1</sup> 原注", {
+      "content_list.json": [note("原注"), note("补注")],
+    }),
+    "段末<sup>1</sup> 原注\n\n" + wrap("补注"),
+  );
+  assert.equal(
+    run("内容①和②", {
+      "content_list.json": [body("内容①和②"), note("① 甲"), note("② 乙")],
+    }),
+    "内容<sup>①</sup>和<sup>②</sup>\n\n" + wrap("① 甲") + "\n\n" + wrap("② 乙"),
+  );
+  const pages = [],
+    md = [],
+    expected = [];
+  for (let i = 0; i < 200; i++) {
+    const s = "第 " + i + " 段内容。①";
+    md.push(s);
+    expected.push(s.replace("①", "<sup>①</sup>"));
+    const blocks = [body(s)];
+    for (let j = 0; j < 10; j++) {
+      const n = j ? "〔" + j + "〕 第 " + i + " 页注释" : a;
+      blocks.push(note(n));
+      expected.push(wrap(n));
+    }
+    pages.push({ blocks });
+  }
+  const stress = { "structured_content.json": { pages } };
+  const result = run(md.join("\n\n"), stress);
+  assert.equal(result, expected.join("\n\n"));
+  assert.equal(run(result, stress), result);
+  console.log(
+    "PASS cloud notes, partial and repeated notes, 200 pages / 2000 notes, no duplicate on re-import",
+  );
+}
+
 function testLegacy() {
   const file = path.join(tmp, "Bibliotheca.sqlite3");
   const db = new DatabaseSync(file);
@@ -344,7 +503,10 @@ async function testVersion5() {
   const { results, extractMarkdown } = require("./build/app/results.cjs");
   const originalMD =
     "# 书目测试\n\n原文 αβγ<sup>1</sup>\n\n![](images/图.png)\n\n1. 已有脚注\n";
-  const content = originalMD;
+  testCloudNotes();
+  const cloudMD =
+    originalMD +
+    '\n\n<small><span class="docvortex-page-footnote" data-block-type="page_footnote" style="color:#6b7280">2. 补回脚注</span></small>';
   {
     const { reading } = require("./build/app/reading.cjs");
     const stage = fs.mkdtempSync(path.join(folder, "raw-"));
@@ -472,7 +634,7 @@ async function testVersion5() {
         /^本地图书-all-[a-f0-9]{8}$/,
       );
       assert(local.local && local.exists && !local.batch && !local.keyId);
-      assert.equal(fs.readFileSync(local.location, "utf8"), content);
+      assert.equal(fs.readFileSync(local.location, "utf8"), originalMD);
       assert.deepEqual(fs.readdirSync(path.dirname(local.location)).sort(), [
         ".bibliotheca",
         "images",
@@ -539,6 +701,7 @@ async function testVersion5() {
         /^本地图书-p1-5-[a-f0-9]{8}$/,
       );
       assert.equal(saved.batch, "pending-1");
+      assert.equal(fs.readFileSync(saved.location, "utf8"), cloudMD);
       await h.act({ op: "delete", id: saved.id });
       console.log(
         "PASS background OCR tracking, deduplication, failure and cloud completion",
@@ -623,7 +786,7 @@ async function testVersion5() {
     assert.equal(rows.find((j) => j.id === b.id).batch, "cd");
     assert.notEqual(rows[0].location, rows[1].location);
     for (const r of rows)
-      assert.equal(fs.readFileSync(r.location, "utf8"), content);
+      assert.equal(fs.readFileSync(r.location, "utf8"), cloudMD);
     for (const r of rows) {
       assert.equal(r.fileCount, 2);
       assert.deepEqual(fs.readdirSync(path.dirname(r.location)).sort(), [
@@ -654,7 +817,7 @@ async function testVersion5() {
       assert.equal(row.name, target);
       assert(!fs.existsSync(rows.find((v) => v.id === row.id).location));
       assert(row.location.includes(path.parse(target).name.slice(0, 5)));
-      assert.equal(fs.readFileSync(row.location, "utf8"), content);
+      assert.equal(fs.readFileSync(row.location, "utf8"), cloudMD);
       assert.equal(
         fs.readFileSync(
           path.join(path.dirname(row.location), "images", "图.png"),
@@ -703,7 +866,7 @@ async function testVersion5() {
       (x) => x.id === legacy.id,
     );
     assert.equal(bundle.fileCount, 2);
-    assert.equal(fs.readFileSync(bundle.location, "utf8"), content);
+    assert.equal(fs.readFileSync(bundle.location, "utf8"), cloudMD);
     const manual = path.join(path.dirname(bundle.location), "私人笔记.md");
     fs.writeFileSync(manual, "保留");
     await h.act({ op: "delete", id: legacy.id });

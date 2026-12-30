@@ -117,6 +117,7 @@ for (const file of [
   "cloud-providers.cjs",
   "results.cjs",
   "reading.cjs",
+  "cloud-notes.cjs",
   "mineru.cjs",
 ])
   assert.deepEqual(
