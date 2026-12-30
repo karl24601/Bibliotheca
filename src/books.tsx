@@ -652,7 +652,9 @@ function NamingEditor({
   const [creating, create] = useState(false);
   const [text, write] = useState("");
   const options = languageOptions(languages);
-  const rows = [...groups, { languages: [], format: "" }];
+  // Keep a blank draft out of saved rules and user defaults.
+  const [adding, setAdding] = useState(false);
+  const rows = adding ? [...groups, { languages: [], format: "" }] : groups;
   function toggle(i: number, v: string) {
     const g = rows[i],
       selected = g.languages.includes(v);
@@ -665,7 +667,12 @@ function NamingEditor({
           : row.languages.filter((k) => k !== v),
       format: j === i && !row.languages.length ? namingTemplate(v) : row.format,
     }));
-    open(next.slice(0, i).filter((x) => x.languages.length).length);
+    if (i === groups.length) setAdding(false);
+    open(
+      next[i].languages.length
+        ? next.slice(0, i).filter((x) => x.languages.length).length
+        : -1,
+    );
     update(next.filter((x) => x.languages.length));
   }
   return (
@@ -764,6 +771,20 @@ function NamingEditor({
           </div>
         );
       })}
+      {!adding && (
+        <button
+          type="button"
+          className="link fit"
+          onClick={() => {
+            open(-1);
+            create(false);
+            write("");
+            setAdding(true);
+          }}
+        >
+          ＋ 新增规则
+        </button>
+      )}
     </div>
   );
 }
@@ -1579,6 +1600,9 @@ function ResultHistory({
               </span>
             </div>
             <small>{new Date(r.created).toLocaleString("zh-CN")}</small>
+            {!r.local && r.batch && (
+              <small className="word">Request ID: {r.batch}</small>
+            )}
             {r.exists ? (
               <p className="word">{r.location}</p>
             ) : !r.batch ? (
@@ -1586,10 +1610,7 @@ function ResultHistory({
                 <p>{r.local ? localError(r.issue) : r.message}</p>
               ) : null
             ) : (
-              <>
-                <small className="word">Request ID: {r.batch}</small>
-                <p>{r.message}</p>
-              </>
+              <p>{r.message}</p>
             )}
             <div className="row wrap">
               {r.exists ? (

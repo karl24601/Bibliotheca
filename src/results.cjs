@@ -1,7 +1,7 @@
 "use strict";
 const fs = require("node:fs"),
   path = require("node:path"),
-  { randomUUID } = require("node:crypto"),
+  { randomUUID, randomBytes } = require("node:crypto"),
   { inflateRawSync, crc32 } = require("node:zlib");
 const maxMD = 32 * 1024 * 1024,
   maxArchive = 256 * 1024 * 1024;
@@ -219,8 +219,7 @@ function results({ db, folder, demo, service, secret, shell }) {
     } catch {}
     return {};
   }
-  // Rebuild from the current library only. Old bundles have a range and a UUID
-  // in the directory name but may have no index or original PDF left.
+  // Older directories use a full UUID and may predate the per-folder index.
   function recover() {
     if (!active) return;
     let dirs;
@@ -236,7 +235,7 @@ function results({ db, folder, demo, service, secret, shell }) {
     for (const dir of dirs) {
       if (!dir.isDirectory()) continue;
       const match = dir.name.match(
-        /^(.+)-(?:p(\d+)-(\d+|last)|all)-([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i,
+        /^(.+)-(?:p(\d+)-(\d+|last)|all)-([a-f\d]{8}(?:(?:-[a-f\d]{4}){3}-[a-f\d]{12})?)$/i,
       );
       if (!match || pending.has(match[4])) continue;
       const existing = known.get(match[4]);
@@ -259,6 +258,8 @@ function results({ db, folder, demo, service, secret, shell }) {
           continue;
         const dest = checkPath(path.join(base, member(dir.name)));
         const meta = readIndex(dest, id);
+        // An eight-digit suffix alone could also be a date on a personal folder.
+        if (id.length === 8 && !meta.id) continue;
         const entries = fs
           .readdirSync(dest, { withFileTypes: true })
           .filter((x) => x.isFile() && /\.md$/i.test(x.name))
@@ -377,6 +378,9 @@ function results({ db, folder, demo, service, secret, shell }) {
         saveIndex(output, j, bundle);
         fs.renameSync(output, target);
       } else {
+        // A first save must not merge into a directory created after submission.
+        if (!j.bundle && j.id.length === 8)
+          throw Error("结果文件重名，请检查识别目录。");
         // Re-query a task with missing files without overwriting user edits.
         for (const name of files) {
           const dest = checkPath(path.join(target, name));
@@ -564,8 +568,25 @@ function results({ db, folder, demo, service, secret, shell }) {
       }
     }
   }
+  function nextId() {
+    // Include in-progress tasks and folders not yet restored to this database.
+    const used = new Set(jobs().map((j) => j.id));
+    try {
+      for (const name of fs.readdirSync(checkPath(base))) {
+        const match = /-([a-f0-9]{8})(?:\.md)?$/i.exec(name);
+        if (match) used.add(match[1].toLowerCase());
+      }
+    } catch (err) {
+      if (err.code !== "ENOENT") throw err;
+    }
+    let id;
+    do {
+      id = randomBytes(4).toString("hex");
+    } while (pending.has(id) || used.has(id));
+    return id;
+  }
   function ticket(item, range) {
-    const id = randomUUID();
+    const id = nextId();
     return {
       id,
       source: item.full,

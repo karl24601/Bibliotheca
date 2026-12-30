@@ -1541,7 +1541,7 @@ function Retriever({ pick, seed = "" }: { pick: ChooseRecord; seed?: string }) {
         !msg &&
         !hits.length && (
           <small>
-            在检索窗口打开单本图书，点击「选取」。也可以直接粘贴相应网址链接。
+            在检索窗口打开任意文献条目后点击「选取」，或直接粘贴相应链接。
           </small>
         )}
       {msg && <p className="hint">{msg}</p>}
