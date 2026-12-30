@@ -225,7 +225,7 @@ setImmediate(async () => {
       }
       await click("本地书库");
       await click("选择文件夹");
-      await click("设置");
+      await click("偏好设置");
       await click("OCR 设置");
       assert(q('dialog [aria-label="mineru-kit"]') && q("dialog #minerToken"));
       assert(q("dialog").textContent.includes("在线解析（MinerU API）"));

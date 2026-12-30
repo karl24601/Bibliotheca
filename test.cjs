@@ -470,8 +470,9 @@ async function testVersion5() {
       assert(local.local && local.exists && !local.batch && !local.keyId);
       assert.equal(fs.readFileSync(local.location, "utf8"), content);
       assert.deepEqual(fs.readdirSync(path.dirname(local.location)).sort(), [
-        "full.md",
+        ".bibliotheca",
         "images",
+        "本地图书_P1–末页.md",
       ]);
       assert.deepEqual(
         fs.readdirSync(path.join(path.dirname(local.location), "images")),
@@ -534,6 +535,54 @@ async function testVersion5() {
         "PASS background OCR tracking, deduplication, failure and cloud completion",
       );
     }
+    {
+      const book = {
+        name: "劳动法第5版 925P.pdf",
+        full: path.join(booksDir, "劳动法第5版 925P.pdf"),
+      };
+      fs.writeFileSync(book.full, "pdf");
+      const f = catalogue(db, h.syncSources);
+      await f.scan(booksDir);
+      h.importLocal(book, { start: 51, end: 51 }, archive);
+      h.importLocal(book, { start: 51, end: 52 }, archive);
+      h.importLocal(book, { start: 51, end: 52 }, archive);
+      const old = path.join(
+        folder,
+        "OCR",
+        "Personal",
+        "德国物权法-p46-59-" + crypto.randomUUID(),
+      );
+      fs.mkdirSync(old);
+      fs.writeFileSync(path.join(old, "markdown.md"), "原文");
+      const unrelated = path.join(folder, "OCR", "Personal", "笔记");
+      fs.mkdirSync(unrelated);
+      fs.writeFileSync(path.join(unrelated, "markdown.md"), "其他");
+      await f.scan("");
+      fs.unlinkSync(book.full);
+      db.set("ocrJobs", []);
+      await f.scan(booksDir);
+      const rows = await h.act({ op: "list" });
+      assert.equal(rows.length, 4);
+      assert(rows.every((x) => x.exists));
+      assert.equal(new Set(rows.map((r) => r.location)).size, 4);
+      const titles = rows.map((x) => path.basename(x.location));
+      assert.equal(
+        titles.filter((x) => x === "劳动法第5版 925P_P51–52.md").length,
+        2,
+      );
+      assert(titles.includes("劳动法第5版 925P_P51.md"));
+      assert(
+        rows.some(
+          (x) => x.start === 46 && x.end === 59 && x.name === "德国物权法.pdf",
+        ),
+      );
+      for (const r of rows) await h.act({ op: "delete", id: r.id });
+      assert(fs.existsSync(path.join(unrelated, "markdown.md")));
+      assert.equal((await h.act({ op: "list" })).length, 0);
+      console.log(
+        "PASS recover old and new OCR bundles without PDF, en dash, single page, duplicates and safe deletion",
+      );
+    }
     const a = h.submit(item, { start: 1, end: 100, keyId: "a" }, "ab");
     const b = h.submit(
       item,
@@ -562,8 +611,9 @@ async function testVersion5() {
     for (const r of rows) {
       assert.equal(r.fileCount, 2);
       assert.deepEqual(fs.readdirSync(path.dirname(r.location)).sort(), [
-        "full.md",
+        ".bibliotheca",
         "images",
+        r.start === 1 ? "本地图书_P1–100.md" : "本地图书_P101–300.md",
       ]);
       assert.equal(
         fs.readFileSync(
@@ -613,7 +663,7 @@ async function testVersion5() {
     await h.act({ op: "delete", id: a.id });
     assert(!fs.existsSync(path.dirname(opened)));
     assert(fs.existsSync(path.join(other, "images", "图.png")));
-    assert(fs.existsSync(path.join(other, "full.md")));
+    assert(fs.existsSync(path.join(other, "本地图书_P101–300.md")));
     assert.equal((await h.act({ op: "list" })).length, 1);
     await assert.rejects(
       h.act({ op: "recover", batch: "older-job", keyId: "a" }),
@@ -914,7 +964,7 @@ async function testRevision3() {
     西班牙文: "2.ª ed.",
     葡萄牙文: "2.ª ed.",
     俄文: "2-е изд.",
-    古希腊文: "ἔκδ. 2",
+    古希腊文: "2η έκδ.",
     荷兰文: "2e druk",
     拉丁文: "ed. 2",
   };
@@ -1600,6 +1650,115 @@ async function testDesktopRevision() {
       "标题（年份）",
     ),
     "test（2011）.pdf",
+  );
+  const named = (
+    language,
+    author,
+    title,
+    year,
+    edition,
+    ext = ".pdf",
+    rules = m.namingGroups(),
+  ) =>
+    m.fileName(
+      m.blank({
+        language,
+        author,
+        title,
+        year,
+        edition,
+        publisher: "出版社",
+        credit: "译者：乙",
+      }),
+      ext,
+      rules,
+    );
+  for (const e of ["", "1", "初版", "1st ed."]) {
+    assert.equal(
+      named("中文", "奥拉夫・穆托斯特", "德国强制执行法", "2019", e),
+      "奥拉夫·穆托斯特：《德国强制执行法》（2019 年）.pdf",
+    );
+    assert.equal(
+      named("en", "H. L. A. Hart", "The Concept of Law", "1961", e),
+      "H. L. A. Hart, The Concept of Law, 1961.pdf",
+    );
+  }
+  assert.equal(
+    named("中文", "奥拉夫 · 穆托斯特", "德国强制执行法", "2019", "2"),
+    "奥拉夫·穆托斯特：《德国强制执行法》（2019 年第 2 版）.pdf",
+  );
+  assert.equal(
+    named("日文", "甲", "AI法2026年", "2026", "3"),
+    "甲：《AI 法 2026 年》（2026 年第 3 版）.pdf",
+  );
+  assert.equal(
+    named(
+      "德文",
+      "Olaf Muthorst",
+      "Grundzüge des Zwangsvollstreckungsrechts",
+      "2015",
+      "2",
+    ),
+    "Olaf Muthorst, Grundzüge des Zwangsvollstreckungsrechts, 2015, 2. Aufl.pdf",
+  );
+  assert.equal(
+    named("英文", "H. L. A. Hart", "The Concept of Law", "2012", "3"),
+    "H. L. A. Hart, The Concept of Law, 2012, 3rd ed.pdf",
+  );
+  assert.equal(
+    named("法文", "A", "Droit", "2000", "2"),
+    "A, Droit, 2000, 2ᵉ éd.pdf",
+  );
+  assert(m.validNaming(m.namingGroups()));
+  assert(
+    !m.validNaming([
+      ...m.namingGroups(),
+      { languages: ["英文"], format: "{标题}" },
+    ]),
+  );
+  assert(!m.validNaming([{ languages: [], format: "{标题}" }]));
+  m.setEditionFormats({ 中文: "修订第{n}版", 波兰文: "wyd. {n}" });
+  assert.equal(
+    named("中文", "甲", "法", "2026", "2"),
+    "甲：《法》（2026 年修订第 2 版）.pdf",
+  );
+  assert.equal(
+    named("波兰文", "A", "Test", "2000", "3", ".epub", [
+      { languages: ["波兰文"], format: m.westernNaming },
+    ]),
+    "A, Test, 2000, wyd. 3.epub",
+  );
+  m.setEditionFormats({});
+  const catalog = m.empty();
+  assert.deepEqual(catalog.countries, []);
+  catalog.terms.languages.push("波兰文");
+  const work = m.newWork(
+    "A",
+    {
+      language: "英文",
+      people: [m.person("A", "瑞士")],
+      volumes: [m.volume(1, { credit: "审订：甲" })],
+    },
+    "测试",
+  );
+  const used = m.organize({ ...catalog, works: [work] });
+  assert.deepEqual(used.countries, ["瑞士"]);
+  assert(
+    used.terms.roles.includes("审订") && used.terms.forms.includes("测试"),
+  );
+  m.setRoleFormats({ 英文: { 审订: "Reviser" } });
+  assert.equal(
+    m.responsibilityLines({ ...work.editions[0], credit: "审订：甲" })[1].role,
+    "Reviser",
+  );
+  m.setRoleFormats({});
+  const unused = m.organize({ ...used, works: [] });
+  assert.deepEqual(unused.countries, []);
+  assert.deepEqual(unused.terms.roles, m.roles);
+  assert.deepEqual(unused.terms.forms, m.types);
+  assert.deepEqual(unused.terms.languages, [...m.builtIn, "波兰文"]);
+  console.log(
+    "PASS naming groups, spacing, first editions, custom roles, countries and dynamic terms",
   );
   const names = ["Larenz, Karl", "Canaris, Claus-Wilhelm"];
   for (const sep of ["、", "；", "/", "\\"]) {
@@ -4819,6 +4978,22 @@ async function run() {
   db.close();
   db = library(tmp);
   assert.equal((await catalogue(db).scan()).files[0].match, ed.id);
+  const prefs = catalogue(db),
+    custom = [{ languages: ["中文", "日文"], format: "{标题}（{年份}）" }];
+  prefs.options({ ...prefs.options(), naming: custom, namingDefaults: custom });
+  db.close();
+  db = library(tmp);
+  const restart = catalogue(db);
+  assert.deepEqual(restart.options().namingDefaults, custom);
+  assert.deepEqual(restart.options().naming, custom);
+  restart.options({ ...restart.options(), naming: m.namingGroups() });
+  assert.deepEqual(restart.options().namingDefaults, custom);
+  assert.throws(() =>
+    restart.options({ ...restart.options(), naming: [...custom, ...custom] }),
+  );
+  console.log(
+    "PASS independent current and default rename templates across database restart",
+  );
   db.close();
   console.log(
     "PASS volume-specific file links, rename, collision handling, persistence",
