@@ -20,6 +20,14 @@ export function Choice({
   placeholder?: string;
   disabled?: boolean;
 }) {
+  const prompt =
+    kind === "国籍"
+      ? "填写国籍"
+      : kind === "语言"
+        ? "新增语言"
+        : kind === "关联类型"
+          ? "输入关联类型"
+          : "新" + kind;
   const hintOnly = placeholder?.startsWith("选择") ?? false;
   const [adding, start] = useState(false),
     [text, write] = useState("");
@@ -30,7 +38,7 @@ export function Choice({
       !v ||
       (hintOnly && v === placeholder) ||
       (kind === "类型" && v === "选择类型") ||
-      (kind === "国家" && v === "选择国籍") ||
+      (kind === "国籍" && v === "选择国籍") ||
       (kind === "语言" && v === "选择语言") ||
       v === "__create__" ||
       (kind === "责任方式" && /[;；:：]/.test(v))
@@ -46,8 +54,8 @@ export function Choice({
       <div className="newChoice" onClick={(e) => e.stopPropagation()}>
         <input
           autoFocus
-          placeholder={"新" + kind}
-          aria-label={"新" + kind}
+          placeholder={prompt}
+          aria-label={prompt}
           value={text}
           maxLength={48}
           onChange={(e) =>

@@ -19,7 +19,6 @@ import {
   setRoleFormats,
   type RoleFormats,
   detectLanguage,
-  languageOptions,
   summary,
   hasDuplicate,
   unknown,
@@ -106,9 +105,8 @@ type EditProps = Close & {
   back?: () => void;
   author?: (id: string) => void;
   folder?: (t: string) => void;
-  detach?: (id: string, language: string) => void;
+  detach?: (id: string) => void;
   removeLast?: () => void;
-  translate?: (kind: string) => void;
   exp?: () => void;
   local?: () => void;
 };
@@ -257,7 +255,6 @@ export function Editor({
   star,
   open,
   back,
-  translate,
   local,
   exp,
   detach,
@@ -281,8 +278,6 @@ export function Editor({
   const [i, go] = useState(index < 0 ? initial.editions.length : index),
     [msg, say] = useState(""),
     [searching, lookup] = useState(false),
-    [split, divide] = useState(false),
-    [language, change] = useState(""),
     [target, merge] = useState(""),
     [terms, query] = useState(""),
     [kind, select] = useState("");
@@ -579,7 +574,6 @@ export function Editor({
   };
   function tab(n: number) {
     go(n);
-    divide(false);
     lookup(false);
     say("");
   }
@@ -785,7 +779,7 @@ export function Editor({
                   )}
                 </select>
                 <Choice
-                  kind="国家"
+                  kind="国籍"
                   items={countries}
                   set={(nation) => {
                     setPerson(n, { nation });
@@ -1239,23 +1233,6 @@ export function Editor({
                     ))}
                 </select>
               </div>
-              {translate && (
-                <button
-                  className="link compactLink"
-                  disabled={
-                    !kind ||
-                    JSON.stringify(w) !== JSON.stringify(initial) ||
-                    !!removed.length ||
-                    !!unlinked.length ||
-                    !!Object.keys(reverse).length ||
-                    termsChanged
-                  }
-                  onClick={() => translate(kind)}
-                >
-                  <Plus />
-                  录入一部新文献并关联
-                </button>
-              )}
             </div>
           )}
           <label>
@@ -1319,13 +1296,7 @@ export function Editor({
                   </button>
                 )}
                 {detach && w.editions.length > 1 && (
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      change(e.language);
-                      divide(true);
-                    }}
-                  >
+                  <button className="btn" onClick={() => detach(e.id)}>
                     拆分
                   </button>
                 )}
@@ -1391,35 +1362,6 @@ export function Editor({
           close={() => showKinds(false)}
           save={applySettings}
         />
-      )}
-      {split && detach && (
-        <Modal title="拆分" close={() => divide(false)}>
-          <div className="body stack">
-            <b>{summary(e)}</b>
-            <LanguageChoice
-              label="拆分后的语言"
-              items={dict.languages}
-              value={language}
-              add={(v) => {
-                addTerm("languages")(v);
-                formatsChanged(languageOptions([...dict.languages, v]));
-              }}
-              set={change}
-            />
-          </div>
-          <footer>
-            <button className="btn" onClick={() => divide(false)}>
-              取消
-            </button>
-            <button
-              className="btn primary"
-              disabled={!language.trim()}
-              onClick={() => detach(e.id, language)}
-            >
-              确认拆分
-            </button>
-          </footer>
-        </Modal>
       )}
     </>
   );
@@ -1653,7 +1595,7 @@ function Retriever({ pick, seed = "" }: { pick: ChooseRecord; seed?: string }) {
             <b>{v.title}</b>
             <small>{summary(v, false)}</small>
           </div>
-          <span>填入书目</span>
+          <span>填入信息</span>
         </button>
       ))}
     </div>

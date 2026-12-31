@@ -744,11 +744,11 @@ function NamingEditor({
                 {creating ? (
                   <div className="newChoice">
                     <input
-                      aria-label="新语言"
+                      aria-label="新增语言"
                       autoFocus
                       value={text}
                       maxLength={48}
-                      placeholder="新语言"
+                      placeholder="新增语言"
                       onChange={(e) => write(e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.nativeEvent.isComposing) {

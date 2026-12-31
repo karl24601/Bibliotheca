@@ -1,4 +1,5 @@
 import { LanguageChoice } from "./choice";
+import { relationColor } from "./diagram";
 import { Home } from "./home";
 import { TagFilter } from "./inputs";
 import { sample } from "./sample";
@@ -51,6 +52,7 @@ import {
   separate,
   empty,
   inside,
+  domainOption,
   label,
   lang,
   counts,
@@ -570,6 +572,8 @@ type Order = (typeof orders)[number]["i"] | "recent";
 const pinyin = new Intl.Collator("zh-Hans-CN-u-co-pinyin");
 const filters = {
   hidden: ["空白领域"],
+  // null hides all kinds, including any added later. [] shows all.
+  hiddenRelations: null as string[] | null,
   tag: "",
   type: "",
 
@@ -587,6 +591,11 @@ function cleanFilter(data: Data, f?: typeof filters) {
     if (typeof f[k] === "string") result[k] = f[k];
   if (Array.isArray(f.hidden))
     result.hidden = hideLabels.filter((x) => f.hidden.includes(x));
+  if (Array.isArray(f.hiddenRelations)) {
+    const hidden = f.hiddenRelations.filter((k) => data.relations.includes(k));
+    result.hiddenRelations =
+      hidden.length === f.hiddenRelations.length ? f.hiddenRelations : hidden;
+  }
   if (!data.terms.forms.includes(result.type)) result.type = "";
   if (!data.terms.languages.includes(result.language)) result.language = "";
   if (result.tag && !data.terms.tags.includes(result.tag)) result.tag = "";
@@ -597,6 +606,52 @@ function cleanFilter(data: Data, f?: typeof filters) {
   )
     result.domain = "";
   return result;
+}
+function RelationFilter({
+  kinds,
+  hidden,
+  set,
+}: {
+  kinds: string[];
+  hidden: string[] | null;
+  set: (v: string[] | null) => void;
+}) {
+  const selected = hidden ?? kinds;
+  if (!kinds.length) return null;
+  return (
+    <div className="relationFilter" role="group" aria-label="文献关联">
+      <b>文献关联</b>
+      <label className="row">
+        <input
+          type="checkbox"
+          checked={selected.length === kinds.length}
+          ref={(el) => {
+            if (el)
+              el.indeterminate =
+                selected.length > 0 && selected.length < kinds.length;
+          }}
+          onChange={(e) => set(e.target.checked ? null : [])}
+        />
+        全部关联
+      </label>
+      {kinds.map((kind, i) => (
+        <label key={kind} className="row">
+          <input
+            type="checkbox"
+            checked={selected.includes(kind)}
+            onChange={(e) => {
+              const next = e.target.checked
+                ? [...selected, kind]
+                : selected.filter((k) => k !== kind);
+              set(next.length === kinds.length ? null : next);
+            }}
+          />
+          <span>{kind}</span>
+          <i style={{ background: relationColor(i) }} />
+        </label>
+      ))}
+    </div>
+  );
 }
 function restoreOptions(data: Data): Views {
   const all = pc.viewOptions() as Partial<Views> | null;
@@ -690,9 +745,7 @@ export default function Page() {
   const domain = page <= 3 ? filter.domain : "";
   function updateView(change: Partial<View>) {
     if (quick) {
-      setQuick(
-        change.filter && !change.filter.domain ? null : { ...quick, ...change },
-      );
+      setQuick({ ...quick, ...change });
       return;
     }
     setViews((prev) => ({ ...prev, [scope]: { ...prev[scope], ...change } }));
@@ -701,13 +754,9 @@ export default function Page() {
     updateView({ filter });
   }
   function focusDomain(code: string) {
-    if (scope !== "library") {
-      setFilter({ ...filter, domain: code });
-      return;
-    }
-    if (code) setQuick({ ...currentView, filter: { ...filter, domain: code } });
-    else if (quick) setQuick(null);
-    else setFilter({ ...filter, domain: "" });
+    const next = { ...filter, domain: code };
+    if (scope === "library" && code) setQuick({ ...currentView, filter: next });
+    else setFilter(next);
   }
   useEffect(() => {
     try {
@@ -769,6 +818,7 @@ export default function Page() {
           const v = prev[k],
             f = cleanFilter(next, v.filter);
           if (
+            f.hiddenRelations !== v.filter.hiddenRelations ||
             f.tag !== v.filter.tag ||
             f.domain !== v.filter.domain ||
             f.language !== v.filter.language ||
@@ -781,9 +831,10 @@ export default function Page() {
       setQuick((v) => {
         if (!v) return null;
         const f = cleanFilter(next, v.filter);
-        return !f.domain
+        return !f.domain && v.filter.domain
           ? null
-          : f.tag === v.filter.tag &&
+          : f.hiddenRelations === v.filter.hiddenRelations &&
+              f.tag === v.filter.tag &&
               f.type === v.filter.type &&
               f.language === v.filter.language
             ? v
@@ -925,13 +976,23 @@ export default function Page() {
   }
   const tokens = q.trim().split(/\s+/).map(norm).filter(Boolean);
   const nfilter = Object.entries(filter).filter(([k, v]) =>
-    k === "hidden"
-      ? JSON.stringify(filter.hidden) !== JSON.stringify(filters.hidden)
-      : !!v,
+    k === "hiddenRelations"
+      ? v !== null
+      : k === "hidden"
+        ? JSON.stringify(filter.hidden) !== JSON.stringify(filters.hidden)
+        : !!v,
   ).length;
+  // The detail pane shows incoming links as well as outgoing ones.
+  const incoming = new Map<string, string[]>();
+  if (tokens.length)
+    for (const w of works)
+      for (const { to, kind } of w.links) {
+        if (!incoming.has(to)) incoming.set(to, []);
+        incoming.get(to)!.push(kind);
+      }
   function matchesSearch(w: Work) {
     if (!tokens.length) return true;
-    const value = haystack(w, data.catalog);
+    const value = haystack(w, data.catalog, incoming.get(w.id));
     return tokens.every((token) => value.includes(token));
   }
   const list = works.filter(
@@ -1083,7 +1144,7 @@ export default function Page() {
       close();
       if (page !== 6) nav(0);
     }
-    toast(target ? "已归入同一著作" : prev ? "文献信息已更新" : "文献已入库");
+    toast(target ? "已合并" : prev ? "文献信息已更新" : "文献已入库");
   }
   const toolProps = {
     data,
@@ -1105,7 +1166,7 @@ export default function Page() {
         onClick={() => {
           if (page < 2 && i < 2 && i !== page && !quick && !domain) view(i);
           else {
-            if (i === 0 && page < 2 && viewsState.library.filter.domain) {
+            if (i < 2 && viewsState.library.filter.domain) {
               setViews((prev) => ({
                 ...prev,
                 library: {
@@ -1285,7 +1346,7 @@ export default function Page() {
                   ? "搜索姓名、别名、国籍…"
                   : page === 8
                     ? "搜索编码、领域、分类说明…"
-                    : "搜索标题、主要责任者、丛书、标签、知识领域等信息"
+                    : "搜索标题、主要责任者、出版社、标签、知识领域等信息"
               }
               value={q}
               onChange={(e) => {
@@ -1482,14 +1543,13 @@ export default function Page() {
                                   domain: e.target.value,
                                 };
                                 editFilter(next);
-                                if (!quick || next.domain) setFilter(next);
+                                setFilter(next);
                               }}
                             >
                               <option value="">全部领域</option>
                               {[...data.topics, loose].map((c) => (
                                 <option key={c} value={c}>
-                                  {"　".repeat(c.split(".").length - 1)}
-                                  {label(data.catalog, c)}
+                                  {domainOption(data.catalog, c)}
                                 </option>
                               ))}
                             </select>
@@ -1498,7 +1558,13 @@ export default function Page() {
                             <span>隐藏</span>
                             <details>
                               <summary>
-                                {draft.hidden.join("、") || "不隐藏"}
+                                {[
+                                  ...draft.hidden,
+                                  ...((draft.hiddenRelations ?? data.relations)
+                                    .length
+                                    ? ["文献关联"]
+                                    : []),
+                                ].join("、") || "不隐藏"}
                               </summary>
                               {hideLabels.map((k) => (
                                 <label key={k} className="row">
@@ -1517,6 +1583,13 @@ export default function Page() {
                                   {k}
                                 </label>
                               ))}
+                              <RelationFilter
+                                kinds={data.relations}
+                                hidden={draft.hiddenRelations}
+                                set={(hiddenRelations) =>
+                                  editFilter({ ...draft, hiddenRelations })
+                                }
+                              />
                             </details>
                           </div>
                           <TagFilter
@@ -1646,7 +1719,7 @@ export default function Page() {
                   <div className="card">
                     <Empty title="尚未录入文献" />
                   </div>
-                ) : !list.length ? (
+                ) : !list.length && mode !== 1 ? (
                   <div className="card">
                     <Empty
                       title={
@@ -1680,17 +1753,10 @@ export default function Page() {
                     scope={domain}
                     focusDomain={focusDomain}
                     hidden={filter.hidden}
-                    catalog={
-                      domain
-                        ? Object.fromEntries(
-                            Object.entries(data.catalog).filter(
-                              ([code]) =>
-                                inside(code, domain) || inside(domain, code),
-                            ),
-                          )
-                        : data.catalog
-                    }
-                    includeLoose={!domain || domain === loose}
+                    catalog={data.catalog}
+                    title={title}
+                    relations={data.relations}
+                    hiddenRelations={filter.hiddenRelations}
                     open={open}
                   />
                 ) : (
@@ -1881,26 +1947,14 @@ export default function Page() {
           submit={onSave}
           key={active.id + "-" + (overlay.revision || 0)}
           removeLast={() => removeWorks([active.id])}
-          detach={(id, language) => {
-            replace(separate(works, active.id, id, language));
+          detach={(id) => {
+            replace(separate(works, active.id, id));
             close();
             nav(0);
-            toast("已拆成两部独立文献");
+            toast("已拆分");
           }}
           author={visit}
           folder={folder}
-          translate={(kind) => {
-            const e = active.editions[0],
-              v = newWork(
-                active.topic,
-                {
-                  people: e.people,
-                },
-                active.type,
-              );
-            v.links = [{ kind, to: active.id }];
-            modal("编辑", v);
-          }}
           initial={active}
           data={data}
           close={close}
@@ -2003,7 +2057,7 @@ export default function Page() {
                 );
                 select([]);
                 close();
-                toast("已合并为一部著作");
+                toast("已合并");
               }}
             >
               确认{overlay.name}

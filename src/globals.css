@@ -2142,7 +2142,8 @@ main:has(.map) > .top,
   font-size: inherit;
 }
 .mapbar .mindpick {
-  width: 125px;
+  width: clamp(145px, 17vw, 230px);
+  text-overflow: ellipsis;
   font-size: 0.84rem;
   height: 33px;
   padding-block: 3px;
@@ -2168,6 +2169,7 @@ main:has(.map) > .top,
   scrollbar-color: #d1d1d4 transparent;
   scrollbar-width: thin;
 }
+.map .canvas > .empty,
 .mindwrap {
   margin: auto;
   flex: none;
@@ -2381,66 +2383,8 @@ main:has(.map) > .top,
 .authorIndex .authorRow {
   padding: 10px;
 }
-.mapbar .mindpick.mint {
-  background-color: #e3f3e9;
-  border-color: #c9e5d4;
-  color: #27583f;
-}
-.relationSearch {
-  position: relative;
-  width: clamp(185px, 24vw, 350px);
-}
-.relationSearch .inlineSearch {
-  height: 33px;
-}
-.matchMenu {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  z-index: 4;
-  width: max(100%, 330px);
-  max-height: min(340px, 45vh);
-  overflow: auto;
-  box-shadow: 0 9px 32px #2324341a;
-  background: white;
-  padding: 6px;
-}
-.matchMenu button {
-  display: flex;
-  align-items: stretch;
-  flex-direction: column;
-  text-align: left;
-  padding: 9px 12px;
-  gap: 4px;
-  width: 100%;
-  border-radius: 6px;
-}
-.matchMenu button:hover,
-.matchMenu button:focus-visible,
 .dirItem.picked {
   background: #f3f3f6;
-}
-.matchMenu b {
-  font-size: 14px;
-  font-weight: 550;
-  color: var(--ink);
-}
-.matchMenu small {
-  font-size: 12px;
-}
-.mapMessage {
-  margin: auto;
-  color: var(--muted);
-  font-size: 14px;
-}
-.mapNote {
-  position: absolute;
-  bottom: 14px;
-  left: 25%;
-  right: 25%;
-  text-align: center;
-  font-size: 14px;
-  color: var(--muted);
 }
 .modal:has(.recordBody) > header {
   padding-block: 15px;
@@ -2770,9 +2714,6 @@ main:has(.map) > .top,
   font-size: 13px;
   user-select: text;
 }
-.linkMaker .compactLink {
-  justify-self: start;
-}
 .linkMaker .related {
   grid-template-columns: 1.3fr 1.15fr 1.9fr;
 }
@@ -2870,6 +2811,31 @@ main:has(.map) > .top,
 .hideFields label {
   padding: 8px 12px;
   cursor: pointer;
+}
+.relationFilter {
+  border-top: 1px solid var(--line);
+  padding-bottom: 3px;
+}
+.relationFilter b {
+  display: block;
+  color: var(--muted);
+  margin: 11px 12px 3px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.relationFilter span {
+  overflow-wrap: anywhere;
+}
+.relationFilter i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: auto;
+}
+.relationFilter input:indeterminate {
+  border-color: var(--ink);
+  background: linear-gradient(white,white) center / 8px 2px no-repeat var(--ink);
 }
 .hideFields label:hover {
   background: #f6f6f8;

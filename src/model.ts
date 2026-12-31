@@ -1114,7 +1114,11 @@ export function organize(d: Data): Data {
     ]),
   };
 }
-export function haystack(w: Work, catalog: Catalog = scheme) {
+export function haystack(
+  w: Work,
+  catalog: Catalog = scheme,
+  incoming: string[] = [],
+) {
   return norm(
     [
       w.topic,
@@ -1122,17 +1126,20 @@ export function haystack(w: Work, catalog: Catalog = scheme) {
       w.note,
       ...w.tags,
       w.type,
+      ...w.links.map((l) => l.kind),
+      ...incoming,
       ...w.editions.flatMap((e) => [
         e.title,
         e.series,
         e.author,
-        ...e.people.map((p) => p.nation),
+        ...e.people.flatMap((p) => [p.nation, p.role]),
         visibleCredits(e.credit),
         e.year,
         e.publisher,
         ordinal(e.edition, e.language),
         e.edition,
         e.language,
+        (e.volumes.length || 1) + " 册",
         ...e.volumes.flatMap((v) => [
           v.no,
           v.title,
@@ -1204,17 +1211,11 @@ export function combine(works: Work[], main: string, sources: string[]) {
           };
     });
 }
-export function separate(
-  works: Work[],
-  id: string,
-  edition: string,
-  language: string,
-) {
+export function separate(works: Work[], id: string, edition: string) {
   const prev = works.find((w) => w.id === id),
     ed = prev?.editions.find((e) => e.id === edition);
   if (!prev || !ed || prev.editions.length < 2) throw Error("需要至少两个版本");
-  const current = lang(language);
-  const next = newWork(prev.topic, { ...ed, language: current }, prev.type);
+  const next = newWork(prev.topic, ed, prev.type);
   next.note = prev.note;
   next.tags = [...prev.tags];
   return [
@@ -1374,9 +1375,10 @@ export function fileName(
           )
           .replace(/（\s*）|\(\s*\)/g, "")
           .replace(/(?:\s*[,，、-])+\s*$/g, "");
-  const clean = spaced(base)
-    .replace(/[\\/:*?"<>|\x00-\x1f]/g, "_")
-    .trim();
+  return safeFileName(spaced(base), ext);
+}
+export function safeFileName(base: string, ext: string) {
+  const clean = base.replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim();
   // Preserve complete Unicode characters within a cross-platform filename component.
   let safe = "",
     left = 255 - new TextEncoder().encode(ext).length;

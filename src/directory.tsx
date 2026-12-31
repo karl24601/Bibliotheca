@@ -272,7 +272,7 @@ export function Authors({ data, q, open, save, focus, focusOn }: Props) {
             <div className="stack" style={{ gap: 6 }}>
               作者国籍
               <Choice
-                kind="国家"
+                kind="国籍"
                 items={pool}
                 value={nation}
                 set={country}
