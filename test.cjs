@@ -1940,6 +1940,166 @@ async function testDesktopRevision() {
   console.log(
     "PASS naming groups, spacing, first editions, custom roles, countries and dynamic terms",
   );
+  {
+    const dir = path.join(tmp, "option-management");
+    let db = library(dir);
+    const catalog = structuredClone(sample);
+    catalog.works[1].type = "教科书";
+    db.save(catalog);
+    const original = db.read();
+    const { editions } = original.works[0];
+    db.link("fixture.pdf", editions[0].id);
+    const prefs = {
+      countries: [
+        "芬兰",
+        ...original.countries.filter((v) => v !== "英国").reverse(),
+      ],
+      relations: [...original.relations].reverse(),
+      terms: {
+        ...original.terms,
+        fixedCountries: ["芬兰"],
+        fixedForms: ["工具书", "评注", "教科书"],
+        forms: ["工具书", "评注", "教科书"],
+        languages: [
+          "波兰文",
+          ...original.terms.languages.filter((v) => v !== "中文").reverse(),
+        ],
+      },
+    };
+    const result = m.organize({
+      ...original,
+      ...prefs,
+      works: original.works.map(m.optionRemoval(original, prefs).clear),
+    });
+    assert.equal(original.works[0].type, "专著");
+    assert.equal(editions[0].language, "中文");
+    assert.equal(editions[0].people[0].nation, "英国");
+    db.save(result);
+    assert(
+      fs
+        .readdirSync(db.backups)
+        .some((name) => name.startsWith("before-change-")),
+    );
+    db.close();
+    db = library(dir);
+    const saved = db.read();
+    assert.equal(db.links().get("fixture.pdf"), editions[0].id);
+    assert.deepEqual(saved.countries, prefs.countries);
+    assert.deepEqual(saved.terms, prefs.terms);
+    assert.deepEqual(saved.relations, prefs.relations);
+    const expected = structuredClone(original.works);
+    for (const w of expected) {
+      if (w.type === "专著") w.type = "";
+      for (const e of w.editions) {
+        if (e.language === "中文") e.language = m.unknown;
+        for (const p of e.people) if (p.nation === "英国") p.nation = "";
+      }
+    }
+    assert.deepEqual(saved.works, expected);
+    const backup = JSON.stringify(db.exportData());
+    db.close();
+    const restored = readRecords(backup, "A").backup;
+    assert.deepEqual(restored, saved);
+    const empty = m.organize({ ...restored, works: [] });
+    assert.deepEqual(empty.countries, ["芬兰"]);
+    assert.deepEqual(empty.terms.forms, prefs.terms.forms);
+    assert(m.hasBackupContent(empty));
+    assert.equal(m.newWork("A", undefined, "").type, "");
+    console.log(
+      "PASS managed catalog order, clear referenced options, blank type, linked editions, SQLite and backup restore",
+    );
+  }
+  {
+    const folder = path.join(tmp, "role-options");
+    const data = m.empty();
+    const work = m.newWork("A", {
+      id: "manual-edition",
+      title: "民法研究",
+      year: "2024",
+      language: "中文",
+      people: [
+        m.person("甲", "中国", "", "主编"),
+        m.person("乙", "", "", "著"),
+      ],
+      credit: "审订：丙；注释者：丁",
+      volumes: [
+        m.volume(1, { credit: "审订：甲；译者：戊" }),
+        m.volume(2, { credit: "审订：己" }),
+      ],
+    });
+    work.tags = ["必读", "选读"];
+    data.works.push(work);
+    Object.assign(data.terms, {
+      primaryRoles: ["主编", "著", "编"],
+      fixedRoles: ["审订", "注释者", "校对者", "译者"],
+      roles: ["审订", "注释者", "校对者", "译者"],
+      tags: ["选读", "必读", "待阅"],
+      fixedTags: ["待阅"],
+    });
+    let db = library(folder);
+    db.save(m.organize(data));
+    db.close();
+    db = library(folder);
+    const old = db.read();
+    assert.deepEqual(old.terms, data.terms);
+    const { markdownBooks } = require(path.join(tmp, "transfer.cjs"));
+    const md = markdownBooks(old.works);
+    const restored = readRecords(md, "A", undefined, "role.md", data.terms)
+      .works[0].editions[0];
+    assert.equal(restored.people[0].role, "主编");
+    assert.equal(m.credits(restored.credit)[0].role, "审订");
+    const next = structuredClone(old);
+    next.terms.primaryRoles = ["编"];
+    next.terms.fixedRoles = next.terms.roles = ["注释者", "校对者", "译者"];
+    next.terms.tags = ["选读", "待阅"];
+    const removal = m.optionRemoval(old, next);
+    next.works = old.works.map(removal.clear);
+    db.save(m.organize(next));
+    db.close();
+    db = library(folder);
+    const saved = db.read(),
+      w = saved.works[0],
+      e = w.editions[0];
+    assert.deepEqual(saved.terms, next.terms);
+    assert.deepEqual(w.tags, ["选读"]);
+    assert.deepEqual(
+      e.people.map((p) => [p.name, p.role, p.nation]),
+      [
+        ["甲", "", "中国"],
+        ["乙", "", ""],
+      ],
+    );
+    assert.deepEqual(
+      [e, ...e.volumes].map((x) =>
+        m.credits(x.credit).map((p) => [p.name, p.role]),
+      ),
+      [
+        [
+          ["丙", ""],
+          ["丁", "注释者"],
+        ],
+        [
+          ["甲", ""],
+          ["戊", "译者"],
+        ],
+        [["己", ""]],
+      ],
+    );
+    assert.deepEqual(
+      m.migrate(JSON.parse(JSON.stringify(db.exportData()))),
+      saved,
+    );
+    assert(!markdownBooks(saved.works).includes(" 著"));
+    assert.equal(
+      readRecords(csv(saved.works), "A", undefined, "role.csv", saved.terms)
+        .works[0].editions[0].people[0].role,
+      "",
+    );
+    db.close();
+    console.log(
+      "PASS primary, edition and volume roles, tag order and selective removal, retained names and blank roles after restart",
+    );
+  }
   const names = ["Larenz, Karl", "Canaris, Claus-Wilhelm"];
   for (const sep of ["、", "；", "/", "\\"]) {
     const author = names.join(" " + sep + " ");
