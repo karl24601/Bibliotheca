@@ -1,5 +1,5 @@
 import { LanguageChoice } from "./choice";
-import { branchColor, hexColor, relationColor } from "./diagram";
+import { defaultRelationColor, hexColor, relationColor } from "./diagram";
 import {
   defaultView,
   filters,
@@ -644,6 +644,7 @@ function RelationFilter({
             <div className="body">
               <input
                 aria-label="HEX 色码"
+                placeholder="输入 HEX 色码"
                 aria-invalid={!valid}
                 ref={(el) => el?.setAttribute("autofocus", "")}
                 autoComplete="off"
@@ -781,7 +782,7 @@ export default function Page() {
   function setColor(kind: string, color: string) {
     setViews((prev) => {
       const relationColors = { ...prev.relationColors, [kind]: color };
-      if (!color || color === branchColor) delete relationColors[kind];
+      if (!color || color === defaultRelationColor) delete relationColors[kind];
       return { ...prev, relationColors };
     });
   }

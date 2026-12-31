@@ -53,7 +53,8 @@ export function diagramName(
   return safeFileName(base, ".png");
 }
 
-export const branchColor = "#91a6c1";
+export const branchColor = "#b9bbc4";
+export const defaultRelationColor = "#91a6c1";
 
 export function hexColor(value: unknown) {
   if (typeof value !== "string") return "";
@@ -63,7 +64,7 @@ export function hexColor(value: unknown) {
 }
 
 export function relationColor(colors: Record<string, string>, kind: string) {
-  return hexColor(colors[kind]) || branchColor;
+  return hexColor(colors[kind]) || defaultRelationColor;
 }
 
 // Draw the shared stem and spine once, including on very tall branches.

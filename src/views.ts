@@ -1,5 +1,5 @@
 import { type Data, loose } from "./model";
-import { branchColor, hexColor } from "./diagram";
+import { defaultRelationColor, hexColor } from "./diagram";
 
 export const hideLabels = [
   "空白领域",
@@ -121,7 +121,7 @@ export function restoreOptions(
   const relationColors = Object.fromEntries(
     data.relations.flatMap((kind) => {
       const color = hexColor(saved?.relationColors?.[kind]);
-      return color && color !== branchColor ? [[kind, color]] : [];
+      return color && color !== defaultRelationColor ? [[kind, color]] : [];
     }),
   );
   return {
