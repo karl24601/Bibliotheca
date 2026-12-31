@@ -1134,7 +1134,7 @@ export default function Page() {
               </button>
               <button onClick={() => exp([w])}>
                 <FileDown />
-                导出到 Zotero
+                导出文献
               </button>
               <hr />
               <button className="danger" onClick={() => del([w])}>

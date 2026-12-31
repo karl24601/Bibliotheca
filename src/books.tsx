@@ -652,28 +652,27 @@ function NamingEditor({
   const [creating, create] = useState(false);
   const [text, write] = useState("");
   const options = languageOptions(languages);
-  // Keep a blank draft out of saved rules and user defaults.
-  const [adding, setAdding] = useState(false);
-  const rows = adding ? [...groups, { languages: [], format: "" }] : groups;
+  function expand(index: number) {
+    open(index);
+    create(false);
+    write("");
+  }
   function toggle(i: number, v: string) {
-    const g = rows[i],
-      selected = g.languages.includes(v);
-    const next = rows.map((row, j) => ({
-      languages:
-        j === i && !selected
-          ? languageOptions([...options, v]).filter(
-              (k) => k === v || row.languages.includes(k),
-            )
-          : row.languages.filter((k) => k !== v),
-      format: j === i && !row.languages.length ? namingTemplate(v) : row.format,
-    }));
-    if (i === groups.length) setAdding(false);
-    open(
-      next[i].languages.length
-        ? next.slice(0, i).filter((x) => x.languages.length).length
-        : -1,
+    const selected = groups[i].languages.includes(v);
+    update(
+      groups.map((row, j) => ({
+        languages:
+          j === i && !selected
+            ? languageOptions([...options, v]).filter(
+                (k) => k === v || row.languages.includes(k),
+              )
+            : row.languages.filter((k) => k !== v),
+        format:
+          j === i && !row.languages.length && !row.format
+            ? namingTemplate(v)
+            : row.format,
+      })),
     );
-    update(next.filter((x) => x.languages.length));
   }
   return (
     <div className="namingEditor stack">
@@ -681,7 +680,7 @@ function NamingEditor({
         <span>语言</span>
         <span>命名格式</span>
       </div>
-      {rows.map((g, i) => {
+      {groups.map((g, i) => {
         const title = g.languages.join("、") || "选择语言";
         const v = lang(text);
         function insert() {
@@ -699,11 +698,7 @@ function NamingEditor({
                 className="folderToggle row"
                 aria-expanded={opened === i}
                 title={title}
-                onClick={() => {
-                  open(opened === i ? -1 : i);
-                  create(false);
-                  write("");
-                }}
+                onClick={() => expand(opened === i ? -1 : i)}
               >
                 <span>{title}</span>
                 <ChevronDown />
@@ -721,6 +716,18 @@ function NamingEditor({
                   )
                 }
               />
+              <button
+                type="button"
+                className="icon"
+                title="删除规则"
+                aria-label="删除规则"
+                onClick={() => {
+                  expand(-1);
+                  update(groups.filter((_, j) => j !== i));
+                }}
+              >
+                <X />
+              </button>
             </div>
             {opened === i && (
               <div className="namingChoices">
@@ -771,20 +778,16 @@ function NamingEditor({
           </div>
         );
       })}
-      {!adding && (
-        <button
-          type="button"
-          className="link fit"
-          onClick={() => {
-            open(-1);
-            create(false);
-            write("");
-            setAdding(true);
-          }}
-        >
-          ＋ 新增规则
-        </button>
-      )}
+      <button
+        type="button"
+        className="link fit"
+        onClick={() => {
+          expand(-1);
+          update([...groups, { languages: [], format: "" }]);
+        }}
+      >
+        ＋ 新增规则
+      </button>
     </div>
   );
 }
@@ -806,7 +809,7 @@ export function FileSettings(
   const initialNaming = keysOnly ? [] : props.options.naming;
   const [setting, settings] = useState(keysOnly ? 1 : 0),
     [draft, draftMinimum] = useState(String(minimum)),
-    [naming, changeNaming] = useState(initialNaming),
+    [namingRows, changeNaming] = useState(initialNaming),
     [namingDefaults, setDefaults] = useState(
       keysOnly ? [] : props.options.namingDefaults,
     ),
@@ -879,9 +882,11 @@ export function FileSettings(
   }, []);
   const editing = !!(id || name.trim() || token.trim() || expiry);
   const validKey = !!token.trim() && validDate(expiry);
+  // Unassigned rows are drafts, never saved as rules or defaults.
+  const naming = namingRows.filter((g) => g.languages.length);
   const changed =
     draft !== String(minimum) ||
-    naming !== initialNaming ||
+    namingRows !== initialNaming ||
     toolChanged ||
     removed.length > 0 ||
     editing;
@@ -994,7 +999,7 @@ export function FileSettings(
           <>
             <NamingEditor
               key={revision}
-              groups={naming}
+              groups={namingRows}
               languages={languages}
               update={changeNaming}
               add={(v) => updateLanguages(languageOptions([...languages, v]))}

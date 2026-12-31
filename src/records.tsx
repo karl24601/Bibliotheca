@@ -774,23 +774,23 @@ export function Editor({
             </button>
           </div>
           <div className="between">
-            <h3>详细信息</h3>
             <div className="row">
-              {!e.credit && (
-                <button
-                  className="link compactLink"
-                  onClick={() => edit({ credit: "译者：" })}
-                >
-                  <Plus />
-                  添加其他责任者
-                </button>
-              )}
+              <h3>详细信息</h3>
               {e.source && !!targetURL(e.source) && (
                 <a href={e.source} target="_blank" rel="noreferrer">
                   来源 ↗
                 </a>
               )}
             </div>
+            {!e.credit && (
+              <button
+                className="link compactLink"
+                onClick={() => edit({ credit: "译者：" })}
+              >
+                <Plus />
+                添加其他责任者
+              </button>
+            )}
           </div>
           <div className="metaTable">
             <table>

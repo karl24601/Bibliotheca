@@ -224,7 +224,7 @@ function creditLayout(head: string[]) {
   )
     return { primary, other, tail: i };
 }
-function volumesByCount(total: string) {
+function volumesByCount(total: string | number) {
   const n = Number(total);
   return Number.isInteger(n) && n > 1 && n <= 500
     ? Array.from({ length: n }, (_, i) =>
@@ -287,7 +287,7 @@ function splitField(text: string, separator: string) {
   return [...parts, text.slice(start).trim()];
 }
 
-function mdNames(rows: { name: string; role: string }[], primary = false) {
+function mdNames(rows: { name: string; role: string }[]) {
   const groups = new Map<string, string[]>();
   for (const p of rows) {
     if (!p.name.trim()) continue;
@@ -297,21 +297,34 @@ function mdNames(rows: { name: string; role: string }[], primary = false) {
   }
   return Array.from(
     groups,
-    ([role, names]) =>
-      names.join("、") + (primary && role === "著" ? "" : " " + mdField(role)),
+    ([role, names]) => names.join("、") + " " + mdField(role || "著"),
   ).join("；");
+}
+function mdVolumes(count: number) {
+  if (count < 2) return "";
+  if (count === 2) return "上、下册";
+  if (count === 3) return "上、中、下册";
+  return count + " 册";
+}
+function readVolumeCount(field: string) {
+  const label = field.replace(/\s/g, "");
+  if (label === "上下册" || label === "上、下册") return 2;
+  if (label === "上中下册" || label === "上、中、下册") return 3;
+  const numeric = field.match(/^(\d+)\s*册$/);
+  return numeric ? Number(numeric[1]) : undefined;
 }
 export function markdownBooks(rows: Work[], rules = defaultRules) {
   const groups = new Map<string, string[]>();
   for (const w of rows)
     for (const e of w.editions) {
-      const author = mdNames(primaryCredits(e, rules), true);
+      const author = mdNames(primaryCredits(e, rules));
       if (!groups.has(author)) groups.set(author, []);
       const metadata = [
         mdNames(otherCredits(e)),
         mdField(e.publisher),
         e.year,
         e.edition && "第 " + editionNumber(e.edition) + " 版",
+        mdVolumes(e.volumes.length),
       ].filter(Boolean);
       const title = e.title.trim().replace(/[\r\n]+/g, " ");
       groups
@@ -364,6 +377,8 @@ function readMarkdownBooks(s: string, topic: string) {
     }
     const title = line.slice(1, open).trim();
     const parts = splitField(line.slice(open + 1, -1), "・");
+    const count = readVolumeCount(parts.at(-1) || "");
+    if (count !== undefined) parts.pop();
     const edition = parts.at(-1)?.match(/^第\s*(\d{1,4})\s*版$/)?.[1];
     if (edition) parts.pop();
     const year = /^\d{4}$/.test(parts.at(-1) || "") ? parts.pop()! : "";
@@ -383,7 +398,17 @@ function readMarkdownBooks(s: string, topic: string) {
     const people = readByline(author, true).map((p) =>
       person(p.name, "", "", p.role === "编" ? "编" : "著"),
     );
-    const e = forEntry({ title, people, year, edition, publisher, credit });
+    const volumes = volumesByCount(count ?? 1);
+    if (count !== undefined && count !== (volumes.length || 1)) throw invalid();
+    const e = forEntry({
+      title,
+      people,
+      year,
+      edition,
+      publisher,
+      credit,
+      volumes,
+    });
     if (!edition) e.edition = "";
     const key = JSON.stringify([
       people.map(({ name, role }) => [name, role]),
@@ -411,7 +436,7 @@ export function readRecords(
   if (
     /\.(?:md|markdown)$/i.test(filename) ||
     (!filename &&
-      /^(?:[^\r\n]+\r?\n\s*)?[-*+]\s+[^\r\n]+（[^\r\n]*(?:第\s*\d+\s*版|\d{4})）\s*$/m.test(
+      /^(?:[^\r\n]+\r?\n\s*)?[-*+]\s+[^\r\n]+（[^\r\n]*(?:第\s*\d+\s*版|\d{4})(?:・[^・\r\n]*册)?）\s*$/m.test(
         s,
       ) &&
       !/^(?:\{|\[\s*(?:\{|\]))/.test(s))
