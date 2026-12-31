@@ -10,6 +10,8 @@ for (const file of [
   "filter.cjs",
   "picker.cjs",
   "picker-preload.cjs",
+  "picker-bar.html",
+  "picker-bar.cjs",
   "vault.cjs",
   "results.cjs",
   "reading.cjs",
