@@ -210,7 +210,7 @@ setImmediate(async () => {
         [...w.document.querySelectorAll("input")].some(
           (el) =>
             el.placeholder ===
-            "搜索标题、主要责任者、丛书、标签、知识领域等信息",
+            "搜索标题、主要责任者、出版社、标签、知识领域等信息",
         ),
         w.document.body.textContent.slice(0, 250),
       );

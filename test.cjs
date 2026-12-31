@@ -33,7 +33,7 @@ for (const name of [
   });
 }
 const { sample } = require(path.join(tmp, "sample.cjs"));
-const { diagram } = require(path.join(tmp, "diagram.cjs"));
+const { diagram, diagramName } = require(path.join(tmp, "diagram.cjs"));
 const { csv, ris, zotero, zoteroPath, readRecords, parseCitation } = require(
   path.join(tmp, "transfer.cjs"),
 );
@@ -480,15 +480,9 @@ async function testVersion5() {
     )[0].match,
     two.editions[0].id,
   );
-  const hidden = diagram(
-    [one],
-    data.catalog,
-    new Set(),
-    undefined,
-    false,
-    true,
-    true,
-  );
+  const hidden = diagram([one], data.catalog, new Set(), {
+    hidden: ["空白领域", "文献编码", "文献数量"],
+  });
   assert(hidden.nodes.every((n) => !n.code));
   assert.equal(hidden.nodes.filter((n) => !n.work).length, 3);
   const folder = path.join(tmp, "v5");
@@ -1106,10 +1100,14 @@ function testDirectoryAndLabels() {
     "A. Smith, N. López 译",
     "E. Müller 校",
   ]);
-  const graph = diagram([d.works[1]], d.catalog, new Set(), d.works[0]);
-  assert.equal(graph.nodes[0].meta, "H.L.A. 哈特・2011");
-  assert.equal(graph.nodes[1].meta, "H. L. A. Hart・2012");
-  assert.equal(graph.nodes[1].relationName, "文献译介");
+  const graph = diagram(d.works.slice(0, 2), d.catalog, new Set(), {
+    relations: d.relations,
+    hiddenRelations: [],
+  });
+  const cards = graph.nodes.filter((n) => n.work);
+  assert.equal(cards[0].meta, "H.L.A. 哈特・2011");
+  assert.equal(cards[1].meta, "H. L. A. Hart・2012");
+  assert.equal(graph.edges[0].kind, "文献译介");
   console.log(
     "PASS inline sibling insertion and rollover, subtree shifts, deletion with empty-catalog restart, linked files, grouped credit labels, graph metadata",
   );
@@ -5257,8 +5255,36 @@ async function run() {
   assert.throws(() => m.recode(a, "A", "B", "重复", ""));
   assert.throws(() => m.recode(a, "A", "Z.a", "缺少父级", ""));
   assert(m.recode(a, "", "K.a.1.1", "第四层", "").topics.includes("K.a.1.1"));
-  const separate = m.separate(sample.works, "eg0", "hart1996", "中文");
+  const separate = m.separate(sample.works, "eg0", "hart1996");
   assert.equal(separate.length, 17);
+  assert.deepEqual(separate[0].editions, [
+    sample.works[0].editions.find((e) => e.id === "hart1996"),
+  ]);
+  const fieldTest = structuredClone(sample.works[4]);
+  fieldTest.note = "隐蔽的备注内容";
+  fieldTest.editions[1].series = "古典名著丛书";
+  fieldTest.editions[0].people[0].role = "总纂";
+  fieldTest.editions[0].volumes[1].publisher = "第二分册出版社";
+  const index = m.haystack(fieldTest, sample.catalog, ["另一关联类型"]);
+  for (const q of [
+    "备注内容",
+    "名著丛书",
+    "总纂",
+    "第二分册出版社",
+    "文献译介",
+    "另一关联类型",
+    "2 册",
+    "张雁深",
+    "法意",
+    "下册",
+    "法国",
+    "商务印书馆",
+    "法律思想史",
+  ])
+    assert(index.includes(m.norm(q)), q);
+  console.log(
+    "PASS detail fields across editions, volume, note, role and link search",
+  );
   assert.equal(m.combine(separate, "eg0", [separate[0].id]).length, 16);
   assert.throws(() => m.combine(sample.works, "eg0", ["eg1"]));
   const p = m.assignPeople([
@@ -5297,14 +5323,48 @@ async function run() {
     6,
   );
   assert.equal(
-    diagram(
-      sample.works,
-      sample.catalog,
-      new Set(),
-      undefined,
-      true,
-    ).nodes.filter((n) => n.code).length,
+    diagram(sample.works, sample.catalog, new Set(), {
+      hidden: [],
+    }).nodes.filter((n) => n.code).length,
     119,
+  );
+  const pair = structuredClone(sample.works.slice(0, 3));
+  pair[1].links = [{ to: pair[0].id, kind: "文献译介" }];
+  pair[2].links = [{ to: pair[0].id, kind: "理论回应" }];
+  const map = (hiddenRelations, rows = pair, closed = []) =>
+    diagram(rows, sample.catalog, new Set(closed), {
+      relations: sample.relations,
+      hiddenRelations,
+    });
+  assert.equal(map().edges.length, 0);
+  assert.equal(map(null).edges.length, 0);
+  const linked = map([]);
+  assert.equal(linked.edges.length, 2);
+  assert(linked.width > map().width);
+  assert.equal(new Set(linked.edges.map((e) => e.x)).size, 2);
+  for (const e of linked.edges) {
+    assert.equal(e.heads.split("M").length, 3);
+    assert(
+      e.x + e.width / 2 < linked.width && e.y > 12 && e.y < linked.height - 12,
+    );
+  }
+  assert.deepEqual(
+    map(["理论回应"]).edges.map((e) => e.kind),
+    ["文献译介"],
+  );
+  assert.deepEqual(
+    map(["文献译介"]).edges.map((e) => e.kind),
+    ["理论回应"],
+  );
+  assert.equal(map([], pair.slice(1)).edges.length, 0);
+  assert.equal(map([], pair, ["A.b"]).edges.length, 0);
+  assert.equal(diagramName(sample.catalog, ""), "全部文献.png");
+  assert.equal(diagramName(sample.catalog, "A"), "A_法哲学.png");
+  assert.equal(diagramName(sample.catalog, "A.b"), "A.b_法概念论.png");
+  assert.equal(diagramName({ X: { name: "甲/乙:丙" } }, "X"), "X_甲_乙_丙.png");
+  assert.equal(diagramName(sample.catalog, m.loose), "未归类.png");
+  console.log(
+    "PASS map dual arrows, shared nodes, deduplication, type filtering, collapsed endpoints and filenames",
   );
   console.log(
     "PASS hierarchy, moving subtrees, notes, multi-author aliases, independent languages, map counts",
