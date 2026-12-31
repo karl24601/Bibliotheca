@@ -1839,8 +1839,17 @@ h2 {
 }
 .binder > section:first-child {
   border-right: 1px solid var(--line);
-  padding: 20px 14px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 20px 14px 0;
   background: #fbfbfb;
+}
+.binder .indexList {
+  flex: 1;
+  overflow: auto;
+  margin: 0 -14px;
+  padding: 0 14px 20px;
 }
 .binder > section:first-child > .between {
   padding: 0 8px 16px;

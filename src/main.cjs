@@ -193,10 +193,18 @@ function handle(key, handler) {
     return handler(value);
   });
 }
-async function saveFile({ name, text }) {
+async function saveFile({ name, text, png }) {
   const ext = path.extname(name).slice(1).toLowerCase();
-  if (
-    !["json", "csv", "ris", "svg", "txt", "md"].includes(ext) ||
+  let content = text;
+  if (ext === "png") {
+    if (
+      !(png instanceof ArrayBuffer) ||
+      Buffer.from(png).toString("hex", 0, 8) !== "89504e470d0a1a0a"
+    )
+      throw Error("不支持的导出格式");
+    content = Buffer.from(png);
+  } else if (
+    !["json", "csv", "ris", "txt", "md"].includes(ext) ||
     typeof text !== "string"
   )
     throw Error("不支持的导出格式");
@@ -210,7 +218,7 @@ async function saveFile({ name, text }) {
     throw Error("请选择 ." + ext + " 文件");
   libraryIndex.personal?.protectExport(filePath);
   if (db !== libraryIndex.personal) db.protectExport(filePath);
-  await fsp.writeFile(filePath, text, { encoding: "utf8", flush: true });
+  await fsp.writeFile(filePath, content, { flush: true });
   return true;
 }
 function installHandlers() {

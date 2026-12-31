@@ -114,7 +114,9 @@ interface Window {
     swap(id: string): boolean;
     openLibrary(value: { name?: string }): Promise<boolean>;
     directory(which: string): Promise<string>;
-    exportFile(value: any): Promise<boolean>;
+    exportFile(
+      value: { name: string } & ({ text: string } | { png: ArrayBuffer }),
+    ): Promise<boolean>;
     books(op: string): Promise<any>;
     match(row: any): Promise<void>;
     rename(rows: any[]): Promise<any>;

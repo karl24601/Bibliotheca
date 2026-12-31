@@ -29,7 +29,7 @@ import {
   parent,
 } from "./model";
 import { diagram } from "./diagram";
-import { download } from "./transfer";
+import { diagramPng } from "./diagramPng";
 export function Logo() {
   return (
     <div className="logo" title="Bibliotheca 1.0.0">
@@ -266,17 +266,18 @@ export function MapView({
         ),
     );
   }
-  function save() {
-    const clone = svg.current!.cloneNode(true) as SVGSVGElement;
-    clone.setAttribute("width", String(width));
-    clone.setAttribute("height", String(height));
-    clone
-      .querySelectorAll("[tabindex]")
-      .forEach((x) => x.removeAttribute("tabindex"));
-    download(
-      new XMLSerializer().serializeToString(clone),
-      "Bibliotheca-知识导图.svg",
-    );
+  const [exporting, setExporting] = useState(false);
+  async function save() {
+    if (!svg.current || exporting) return;
+    setExporting(true);
+    try {
+      const png = await diagramPng(svg.current);
+      await window.desktop.exportFile({ name: "Bibliotheca-知识导图.png", png });
+    } catch (e: any) {
+      window.alert("文件保存失败。" + e.message);
+    } finally {
+      setExporting(false);
+    }
   }
   return (
     <div className={"card map " + (full ? "max" : "")}>
@@ -406,9 +407,9 @@ export function MapView({
           <span className="vline" />
           <button
             className="icon"
-            disabled={related && !origin}
+            disabled={exporting || (related && !origin)}
             onClick={save}
-            title="导出当前画面为 SVG"
+            title="导出当前画面为 PNG"
           >
             <Download />
           </button>

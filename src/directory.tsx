@@ -153,19 +153,21 @@ export function Authors({ data, q, open, save, focus, focusOn }: Props) {
           <span>作者</span>
           <span>文献</span>
         </div>
-        {matches.map((p) => (
-          <button
-            className={"authorRow " + (a === p ? "active" : "")}
-            key={p.id}
-            onClick={() => {
-              clear();
-              focusOn(p.id);
-            }}
-          >
-            <span>{p.name}</span>
-            <small>{p.works.length}</small>
-          </button>
-        ))}
+        <div className="indexList">
+          {matches.map((p) => (
+            <button
+              className={"authorRow " + (a === p ? "active" : "")}
+              key={p.id}
+              onClick={() => {
+                clear();
+                focusOn(p.id);
+              }}
+            >
+              <span>{p.name}</span>
+              <small>{p.works.length}</small>
+            </button>
+          ))}
+        </div>
       </section>
       {!a ? (
         <Empty title={q || query ? "没有匹配的作者" : "暂无作者"} />
@@ -494,8 +496,10 @@ export function Domains({
             <button onClick={() => expand([])}>全部折叠</button>
           </div>
         )}
-        {after === "" && newRow(0)}
-        {(q ? found : [...children(data), loose]).map((k) => tree(k, 0))}
+        <div className="indexList">
+          {after === "" && newRow(0)}
+          {(q ? found : [...children(data), loose]).map((k) => tree(k, 0))}
+        </div>
       </section>
       {!selected ? (
         <Empty title="没有匹配的领域" />

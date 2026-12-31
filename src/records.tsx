@@ -527,7 +527,7 @@ export function Editor({
     )
       return say("请填写其他责任者姓名，或移除空行。");
     if (new Set(editions.map((z) => z.language)).size !== 1)
-      return say("一条文献中的所有版本须使用相同语言。");
+      return say("一部文献中的所有版本须使用相同语言。");
     if (
       (target || editions.length > 1) &&
       editions[0].language === "未识别语言"
@@ -1224,12 +1224,12 @@ export function Editor({
               <button
                 type="button"
                 className="icon"
-                title="返回上一条文献"
-                aria-label="返回上一条文献"
+                title="返回上一部文献"
+                aria-label="返回上一部文献"
                 onClick={() => {
                   if (
                     !dirty ||
-                    window.confirm("放弃尚未保存的修改并返回上一条文献？")
+                    window.confirm("放弃尚未保存的修改并返回上一部文献？")
                   )
                     back();
                 }}
@@ -1862,7 +1862,7 @@ export function Importer({
               {(rows.length > 0 || backup) && (
                 <div>
                   <div className="between importSummary">
-                    <h3>{rows.length} 条文献</h3>
+                    <h3>{rows.length} 部文献</h3>
                     {!batch && (
                       <label className="row">
                         <input

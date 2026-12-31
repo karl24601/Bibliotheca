@@ -1876,7 +1876,7 @@ export default function Page() {
             replace(separate(works, active.id, id, language));
             close();
             nav(0);
-            toast("已拆成两条独立文献");
+            toast("已拆成两部独立文献");
           }}
           author={visit}
           folder={folder}
