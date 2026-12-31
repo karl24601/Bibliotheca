@@ -20,6 +20,7 @@ for (const name of [
   "transfer",
   "diagram",
   "diagramPng",
+  "views",
   "citations",
   "feeds",
   "research",
@@ -33,7 +34,9 @@ for (const name of [
   });
 }
 const { sample } = require(path.join(tmp, "sample.cjs"));
-const { diagram, diagramName } = require(path.join(tmp, "diagram.cjs"));
+const { diagram, diagramName, branchColor, hexColor } = require(
+  path.join(tmp, "diagram.cjs"),
+);
 const { csv, ris, zotero, zoteroPath, readRecords, parseCitation } = require(
   path.join(tmp, "transfer.cjs"),
 );
@@ -3835,6 +3838,14 @@ async function testEvidence() {
   };
   const ask = { 选中文字: "引用", 提问: "依据是什么？" };
   const follow = r.followInput(ctx, [], ask);
+  const scoped = { ...ctx, 文献类型: ["评注"], 标签: ["法学", "译作"] };
+  for (const f of [r.planInput, r.followInput]) {
+    const payload = f(scoped, [], ask);
+    assert.deepEqual(payload.标签, scoped.标签);
+    assert.deepEqual(payload.文献类型, scoped.文献类型);
+    assert(!("标签" in f(ctx, [], ask)));
+  }
+  console.log("PASS selected research tags and document types in follow-ups");
   assert.deepEqual(follow.本次提问, ask);
   assert(!JSON.stringify(follow).includes("fabricated"));
   assert(!JSON.stringify(follow).includes(work.id));
@@ -5314,7 +5325,25 @@ async function run() {
     new Set(tree.nodes.filter((n) => n.work).map((n) => n.work.id)).size,
     16,
   );
-  assert.equal(tree.paths.length, tree.nodes.length - 1);
+  // Each shared spine is drawn once, every non-root node has one incoming arm.
+  assert.equal(
+    tree.paths.length,
+    1 + tree.nodes.filter((n) => n.expandable).length,
+  );
+  const ends = tree.paths.flatMap((d) =>
+    d
+      .split(/ M/)
+      .filter((part) => part.includes(" H"))
+      .slice(d.includes(" V") ? 1 : 0),
+  );
+  assert.equal(ends.length, tree.nodes.length - 1);
+  assert(tree.paths.some((d) => d.includes(" V") && d.includes(" Q")));
+  assert(tree.paths.every((d) => !d.includes(" C") && !d.includes("NaN")));
+  const single = diagram([sample.works[0]], sample.catalog, new Set());
+  assert(single.paths.every((d) => /^M[\d.]+ [\d.]+ H[\d.]+$/.test(d)));
+  console.log(
+    "PASS shared rounded spines, horizontal single-child arms and all visible endpoints",
+  );
   assert(!tree.nodes.some((n) => n.title === "法意" || n.title === "上册"));
   assert.equal(
     diagram(sample.works, sample.catalog, new Set(["A"])).nodes.filter(
@@ -5340,6 +5369,23 @@ async function run() {
   assert.equal(map(null).edges.length, 0);
   const linked = map([]);
   assert.equal(linked.edges.length, 2);
+  assert(linked.edges.every((e) => e.color === branchColor));
+  assert.equal(hexColor(" #AbC "), "#aabbcc");
+  assert.equal(hexColor("00ffCC"), "#00ffcc");
+  for (const bad of ["#12", "4444", "#12345678", "url(#e)", "", null, 32])
+    assert.equal(hexColor(bad), "");
+  const colored = diagram(pair, sample.catalog, new Set(), {
+    relations: [...sample.relations].reverse(),
+    hiddenRelations: [],
+    relationColors: { 文献译介: "#EE9900", 理论回应: "invalid" },
+  });
+  assert.deepEqual(
+    colored.edges.map((e) => e.color),
+    ["#ee9900", branchColor],
+  );
+  console.log(
+    "PASS default branch color, HEX validation and per-kind overrides after reordering",
+  );
   assert(linked.width > map().width);
   assert.equal(new Set(linked.edges.map((e) => e.x)).size, 2);
   for (const e of linked.edges) {
@@ -5371,8 +5417,52 @@ async function run() {
   );
   let db = library(tmp);
   db.save(sample, true);
-  db.close();
-  db = library(tmp);
+  {
+    const { restoreOptions, optionsRemoved } = require(
+      path.join(tmp, "views.cjs"),
+    );
+    const views = restoreOptions(sample, null);
+    views.domains["B.c"] = {
+      ...views.library,
+      sort: "title",
+      descending: true,
+      filter: {
+        ...views.library.filter,
+        hiddenRelations: ["理论回应"],
+        from: "1984",
+      },
+    };
+    views.domains[m.loose] = { ...views.library, sort: "editions" };
+    views.favorites.filter.domain = "B.c";
+    views.relationColors = { 文献译介: "#48776a" };
+    db.set("viewOptions", views);
+    db.close();
+    db = library(tmp);
+    const recalled = restoreOptions(sample, db.get("viewOptions", {}));
+    assert.deepEqual(recalled, views);
+    const plan = m.siblingPlan(sample, "A");
+    const shifted = restoreOptions(plan.insert("新领域"), recalled, plan.map);
+    assert.deepEqual(shifted.domains["C.c"], views.domains["B.c"]);
+    assert(!shifted.domains["B.c"]);
+    assert.equal(shifted.favorites.filter.domain, "C.c");
+    assert.equal(shifted.history.sort, "recent");
+    assert.equal(shifted.library.sort, "added");
+    const moved = m.recode(sample, "B", "K", "新名称", "");
+    assert.deepEqual(
+      restoreOptions(moved, views, m.domainMove("B", "K")).domains["K.c"],
+      views.domains["B.c"],
+    );
+    const trimmed = m.removeDomain({ ...sample, relations: [] }, "B");
+    assert(optionsRemoved(sample, trimmed));
+    const cleaned = restoreOptions(trimmed, views);
+    assert(!cleaned.domains["B.c"]);
+    assert.deepEqual(cleaned.relationColors, {});
+    assert.deepEqual(cleaned.domains[m.loose], views.domains[m.loose]);
+    assert.equal(cleaned.favorites.filter.domain, "");
+    console.log(
+      "PASS SQLite view persistence, independent scopes, renumbering, moving and removal",
+    );
+  }
   const copy = db.read();
   assert.deepEqual(copy, sample);
   const bad = structuredClone(sample);

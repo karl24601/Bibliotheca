@@ -225,9 +225,16 @@ setImmediate(async () => {
         new Promise((resolve) => setTimeout(resolve, ms));
       const q = (selector) => w.document.querySelector(selector);
       const click = async (label) => {
-        const b = Array.from(w.document.querySelectorAll("button")).find(
+        // A directory scan can outlast the preceding click's render tick.
+        const find = () => Array.from(w.document.querySelectorAll("button")).find(
           (x) => x.title === label || x.textContent.trim() === label,
         );
+        const deadline = Date.now() + 4000;
+        let b = find();
+        while ((!b || b.disabled) && Date.now() < deadline) {
+          await pause(50);
+          b = find();
+        }
         assert(b && !b.disabled, label);
         b.click();
         await pause();
