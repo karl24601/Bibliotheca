@@ -4441,7 +4441,7 @@ async function testMcp() {
 function testMarkdownBooks() {
   const { markdownBooks } = require(path.join(tmp, "transfer.cjs"));
   const single =
-    "H.L.A. 哈特\n\n- 法律的概念（许家馨、李冠宜 译・法律出版社・2011・第 2 版）";
+    "H.L.A. 哈特 著\n\n- 法律的概念（许家馨、李冠宜 译・法律出版社・2011・第 2 版・上、下册）";
   const d = readRecords(single, "A");
   assert.equal(d.works.length, 1);
   const e = d.works[0].editions[0];
@@ -4457,6 +4457,55 @@ function testMarkdownBooks() {
     ],
   );
   assert.equal(markdownBooks(d.works).trim(), single);
+  assert.equal(e.people[0].role, "著");
+  assert.deepEqual(
+    e.volumes.map((v) => v.no),
+    ["上册", "下册"],
+  );
+  assert.equal(
+    markdownBooks(readRecords(single.replace(" 著", ""), "A").works).trim(),
+    single,
+  );
+  for (const [label, expected, count] of [
+    ["上下册", "上、下册", 2],
+    ["上、下册", "上、下册", 2],
+    ["2 册", "上、下册", 2],
+    ["上中下册", "上、中、下册", 3],
+    ["上、中、下册", "上、中、下册", 3],
+    ["3 册", "上、中、下册", 3],
+    ["4册", "4 册", 4],
+    ["5 册", "5 册", 5],
+    ["12 册", "12 册", 12],
+  ]) {
+    const input = single.replace("上、下册", label).replace(" 著", " 编");
+    const items = readRecords(input, "A").works;
+    const imported = items[0].editions[0];
+    assert.equal(imported.people[0].role, "编");
+    assert.equal(new Set(imported.volumes.map((v) => v.id)).size, count);
+    assert.deepEqual(
+      imported.volumes.map((v) => v.no),
+      Array.from({ length: count }, (_, i) => m.defaultVolume(i + 1, count)),
+    );
+    const result = markdownBooks(items).trim();
+    assert.equal(result, input.replace(label, expected));
+    assert.equal(
+      readRecords(result, "A", undefined, "书目.md").works[0].editions[0]
+        .volumes.length,
+      count,
+    );
+  }
+  const one = single.replace("・上、下册", "");
+  const solo = readRecords(one, "A").works;
+  assert.equal(solo[0].editions[0].volumes.length, 0);
+  assert.equal(markdownBooks(solo).trim(), one);
+  assert.throws(
+    () =>
+      readRecords(single.replace("上、下册", "0 册"), "A", undefined, "items.md"),
+    /第 3 行/,
+  );
+  console.log(
+    "PASS Markdown default authorship, editors, two, three and numeric volume counts and round trips",
+  );
   const withoutEdition = single.replace("・第 2 版", "");
   assert.equal(
     markdownBooks(readRecords(withoutEdition, "A").works).trim(),
@@ -4467,7 +4516,7 @@ function testMarkdownBooks() {
   );
   const several =
     single +
-    "\n- 法律的概念（同一出版社・2015・第 3 版）\n- 第二部著作（副标题）（甲、乙 译；丙 校・法学社・2010・第 1 版）\n\n甲、乙、丙\n\n- 多人合著（甲、乙、丙 译・东方\\・法律出版社・2023・第 1 版）";
+    "\n- 法律的概念（同一出版社・2015・第 3 版）\n- 第二部著作（副标题）（甲、乙 译；丙 校・法学社・2010・第 1 版）\n\n甲、乙、丙 著\n\n- 多人合著（甲、乙、丙 译・东方\\・法律出版社・2023・第 1 版）";
   const rows = readRecords(
     "\uFEFF" + several.replaceAll("\n", "\r\n"),
     "A",
