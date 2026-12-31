@@ -1,10 +1,16 @@
 import { CitationSettings } from "./citationSettings";
 import { targetURL, bookSource } from "./sources";
-import { Suggest, AuthorMatch, DetailSettings } from "./inputs";
+import {
+  Suggest,
+  AuthorMatch,
+  DetailSettings,
+  type DetailOptions,
+} from "./inputs";
 import { splitNames, findAuthor, type Profile, type NameRules } from "./model";
 import { Choice, LanguageChoice } from "./choice";
 import {
   newWork,
+  optionRemoval,
   renumber,
   onlineEdition,
   newest,
@@ -21,6 +27,7 @@ import {
   creditText,
   credits,
   roles,
+  types,
   roleKey,
   roleName,
   missing,
@@ -91,7 +98,9 @@ type EditProps = Close & {
     removed?: string[],
     editionId?: string,
   ) => void;
-  formatsChanged: (languages?: string[]) => void;
+  formatsChanged: (
+    change: string[] | Pick<Data, "countries" | "terms" | "relations">,
+  ) => Data;
   star?: WFn;
   open?: (w: Work, index: number) => void;
   back?: () => void;
@@ -120,8 +129,10 @@ function focusNext(el: HTMLInputElement, offset: number) {
     }
   });
 }
-const creditLabel = (value: string) =>
-  roles.includes(value) ? roleKey(value) : value;
+const emptyCredit = (options: string[]) => ({
+  role: options.includes("译者") ? "译者" : "",
+  name: "",
+});
 function CreditRows({
   rules,
   names,
@@ -138,7 +149,7 @@ function CreditRows({
   set: (s: string) => void;
 }) {
   const rows = credits(value);
-  const labels = uniq(options.map(creditLabel));
+  const labels = uniq(options.map(roleKey));
   return (
     <div className="creditList">
       {rows.map((r, i) => (
@@ -160,13 +171,21 @@ function CreditRows({
           <Choice
             kind="责任方式"
             items={labels}
-            value={creditLabel(r.role)}
+            value={roleKey(r.role)}
+            placeholder="选择责任方式"
             add={(v) => add(roleName(v))}
             set={(role) =>
               set(
                 creditText(
                   rows.map((v, j) =>
-                    j === i ? { ...v, role: roleName(role) } : v,
+                    j === i
+                      ? {
+                          ...v,
+                          role:
+                            options.find((k) => roleKey(k) === role) ??
+                            roleName(role),
+                        }
+                      : v,
                   ),
                 ),
               )
@@ -183,7 +202,7 @@ function CreditRows({
       ))}
       <button
         className="link compactLink"
-        onClick={() => set(creditText([...rows, { role: "译者", name: "" }]))}
+        onClick={() => set(creditText([...rows, emptyCredit(options)]))}
       >
         <Plus />
         添加其他责任者
@@ -288,16 +307,16 @@ export function Editor({
       (staged || !first.title) &&
       first.language === unknown,
   );
-  const [manualNations, setManualNations] = useState<number[]>([]);
-  const addTerm = (k: keyof Data["terms"]) => (v: string) =>
-    setDict((d) => ({
-      ...d,
-      [k]: uniq([...d[k], k === "languages" ? lang(v) : v]),
-    }));
+  const addTerm =
+    (k: "forms" | "roles" | "languages" | "tags") => (v: string) =>
+      setDict((d) => ({
+        ...d,
+        [k]: uniq([...d[k], k === "languages" ? lang(v) : v]),
+      }));
+  const newPerson = () =>
+    person("", "", "", dict.primaryRoles.includes("著") ? "著" : "");
   const e = w.editions[i],
-    people = e.people.length
-      ? e.people
-      : [person("", e.language === "中文" ? "中国" : "")],
+    people = e.people.length ? e.people : [newPerson()],
     all = useMemo(() => authors(data.works, data.aliases), [data]);
   const suggestions = useMemo(() => {
     const editions = data.works.flatMap((w) => w.editions);
@@ -336,16 +355,7 @@ export function Editor({
           : previous?.nation && p.nation === previous.nation
             ? ""
             : p.nation;
-        return person(
-          name,
-          hit?.nation ||
-            nation ||
-            (e.language === "中文" && !manualNations.includes(n + i)
-              ? "中国"
-              : ""),
-          hit?.id || "",
-          p.role,
-        );
+        return person(name, hit?.nation || nation, hit?.id || "", p.role);
       }),
     );
     edit({ people: next });
@@ -375,12 +385,19 @@ export function Editor({
     hits = peers.filter((v) =>
       v.editions.some((z) => norm(z.title) === norm(e.title)),
     );
+  const termsChanged = (
+    ["languages", "forms", "primaryRoles", "roles", "tags"] as const
+  ).some(
+    (k) =>
+      dict[k] !== data.terms[k] &&
+      JSON.stringify(dict[k]) !== JSON.stringify(data.terms[k]),
+  );
   const dirty =
     JSON.stringify({ ...w, star: initial.star }) !== JSON.stringify(initial) ||
     !!unlinked.length ||
     Object.keys(reverse).length > 0 ||
-    countries.length !== data.countries.length ||
-    JSON.stringify(dict) !== JSON.stringify(data.terms) ||
+    JSON.stringify(countries) !== JSON.stringify(data.countries) ||
+    termsChanged ||
     JSON.stringify(relations) !== JSON.stringify(data.relations) ||
     removed.length > 0;
   const changeCountry = (v: string) => setCountries(uniq([...countries, v]));
@@ -389,28 +406,15 @@ export function Editor({
     put({ ...w, ...p });
     say("");
   };
-  function withDefaultNation(p: Person, n: number, next: string) {
-    if (manualNations.includes(n) || (p.id && p.nation)) return p;
-    if (next === "中文" && !p.nation) return { ...p, nation: "中国" };
-    if (
-      fresh &&
-      e.language === "中文" &&
-      next !== "中文" &&
-      p.nation === "中国" &&
-      !first.people[n]?.nation
-    )
-      return { ...p, nation: "" };
-    return p;
-  }
   function changeTitle(title: string, publisher = e.publisher) {
     if (!autoLanguage || w.editions.length > 1)
       return edit({ title, publisher });
-    const language = detectLanguage(title, publisher);
+    const detected = detectLanguage(title, publisher);
+    const language = dict.languages.includes(detected) ? detected : unknown;
     edit({
       title,
       publisher,
       language,
-      people: e.people.map((p, n) => withDefaultNation(p, n, language)),
     });
   }
   function edit(v: Partial<Edition>, type?: string) {
@@ -529,7 +533,7 @@ export function Editor({
     if (new Set(editions.map((z) => z.language)).size !== 1)
       return say("一部文献中的所有版本须使用相同语言。");
     if (
-      (target || editions.length > 1) &&
+      (target || editions.length > initial.editions.length) &&
       editions[0].language === "未识别语言"
     )
       return say("请先核对语言。");
@@ -560,7 +564,6 @@ export function Editor({
       ),
     );
     editedNumbers.current.clear();
-    setManualNations([]);
     setCountries(data.countries);
     setRelations(data.relations);
     setDict(data.terms);
@@ -582,10 +585,17 @@ export function Editor({
   }
   function applySettings(
     rules: NameRules,
-    kinds: string[],
+    {
+      countries: nextCountries,
+      languages,
+      forms,
+      primaryRoles,
+      roles: otherRoles,
+      tags,
+      relations: kinds,
+    }: DetailOptions,
     formats: EditionFormats,
     roleFormats: RoleFormats,
-    languages: string[],
   ) {
     const deleted = relations.filter((k) => !kinds.includes(k));
     const affected = data.works.reduce(
@@ -600,13 +610,62 @@ export function Editor({
     setRules(window.desktop.nameRules(rules));
     setEditionFormats(window.desktop.editionFormats(formats));
     setRoleFormats(window.desktop.roleFormats(roleFormats));
-    setDict({ ...dict, languages });
-    formatsChanged(languages);
+    const next = {
+      ...dict,
+      languages,
+      forms,
+      primaryRoles,
+      roles: otherRoles,
+      tags,
+    };
+    const fixed = (items: string[], previous: string[], kept: string[]) =>
+      items.filter((v) => kept.includes(v) || !previous.includes(v));
+    if (otherRoles !== dict.roles)
+      next.fixedRoles = fixed(otherRoles, dict.roles, dict.fixedRoles ?? roles);
+    if (tags !== dict.tags)
+      next.fixedTags = fixed(tags, dict.tags, dict.fixedTags ?? []);
+    if (forms !== dict.forms)
+      next.fixedForms = fixed(forms, dict.forms, dict.fixedForms ?? types);
+    if (nextCountries !== countries)
+      next.fixedCountries = fixed(
+        nextCountries,
+        countries,
+        dict.fixedCountries ?? [],
+      );
+    const prefs = {
+      countries: nextCountries,
+      terms: next,
+      // Deleting linked relations remains part of the outer record edit.
+      relations: affected || removed.length ? data.relations : kinds,
+    };
+    const saved =
+      nextCountries !== countries ||
+      forms !== dict.forms ||
+      primaryRoles !== dict.primaryRoles ||
+      otherRoles !== dict.roles ||
+      tags !== dict.tags ||
+      languages !== dict.languages ||
+      kinds !== relations
+        ? formatsChanged(prefs)
+        : undefined;
+    const cleared =
+      (w === initial && !fresh && saved?.works.find((x) => x.id === w.id)) ||
+      optionRemoval({ countries, terms: dict }, prefs).clear(w);
+    if (cleared.editions[i].language !== e.language) {
+      merge("");
+      auto(false);
+    }
+    setDict(next);
+    setCountries(nextCountries);
     setRelations(kinds);
     if (deleted.includes(kind)) select("");
-    removeKinds(
-      uniq([...removed, ...deleted.filter((k) => data.relations.includes(k))]),
-    );
+    if (affected)
+      removeKinds(
+        uniq([
+          ...removed,
+          ...deleted.filter((k) => data.relations.includes(k)),
+        ]),
+      );
     unlink(
       uniq([
         ...unlinked,
@@ -615,8 +674,14 @@ export function Editor({
           .map((x) => x.id),
       ]),
     );
-    if (deleted.length)
-      patch({ links: w.links.filter((l) => !deleted.includes(l.kind)) });
+    put(
+      deleted.length
+        ? {
+            ...cleared,
+            links: w.links.filter((l) => !deleted.includes(l.kind)),
+          }
+        : cleared,
+    );
     showKinds(false);
   }
   const incomingKind = (x: Work) => x.links.find((l) => l.to === w.id)!.kind;
@@ -704,21 +769,25 @@ export function Editor({
                 <select
                   className="primaryRole"
                   aria-label="主要责任方式"
-                  value={p.role || "著"}
-                  onChange={(x) =>
-                    setPerson(n, {
-                      role: x.target.value === "编" ? "编" : "著",
-                    })
-                  }
+                  value={p.role}
+                  onChange={(x) => setPerson(n, { role: x.target.value })}
                 >
-                  <option>著</option>
-                  <option>编</option>
+                  {!p.role && (
+                    <option hidden disabled value="">
+                      选择责任方式
+                    </option>
+                  )}
+                  {dict.primaryRoles.map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                  {p.role && !dict.primaryRoles.includes(p.role) && (
+                    <option>{p.role}</option>
+                  )}
                 </select>
                 <Choice
                   kind="国家"
                   items={countries}
                   set={(nation) => {
-                    setManualNations((prev) => [...prev, n]);
                     setPerson(n, { nation });
                   }}
                   value={p.nation}
@@ -762,10 +831,7 @@ export function Editor({
               className="link compactLink"
               onClick={() =>
                 edit({
-                  people: [
-                    ...people,
-                    person("", e.language === "中文" ? "中国" : ""),
-                  ],
+                  people: [...people, newPerson()],
                 })
               }
             >
@@ -785,7 +851,9 @@ export function Editor({
             {!e.credit && (
               <button
                 className="link compactLink"
-                onClick={() => edit({ credit: "译者：" })}
+                onClick={() =>
+                  edit({ credit: creditText([emptyCredit(dict.roles)]) })
+                }
               >
                 <Plus />
                 添加其他责任者
@@ -824,18 +892,17 @@ export function Editor({
                           editions: w.editions.map((z) => ({
                             ...z,
                             language: lang(v),
-                            people: z.people.map((p, n) =>
-                              withDefaultNation(p, n, lang(v)),
-                            ),
                           })),
                         });
                       }}
                     />
                   </td>
-                  <th>类型</th>
+                  <th>文献类型</th>
                   <td>
                     <Choice
                       kind="类型"
+                      label="文献类型"
+                      placeholder="选择文献类型"
                       items={dict.forms}
                       add={addTerm("forms")}
                       value={w.type}
@@ -920,10 +987,7 @@ export function Editor({
                   <td colSpan={3}>
                     <Tags
                       tags={w.tags}
-                      options={uniq([
-                        ...others.flatMap((x) => x.tags),
-                        ...w.tags,
-                      ])}
+                      options={dict.tags}
                       set={(tags) => patch({ tags })}
                     />
                   </td>
@@ -1151,7 +1215,9 @@ export function Editor({
                     }
                   }}
                 >
-                  <option value="">选择已有文献</option>
+                  <option value="" disabled hidden>
+                    选择已有文献
+                  </option>
                   {others
                     .filter(
                       (x) =>
@@ -1182,7 +1248,7 @@ export function Editor({
                     !!removed.length ||
                     !!unlinked.length ||
                     !!Object.keys(reverse).length ||
-                    JSON.stringify(dict) !== JSON.stringify(data.terms)
+                    termsChanged
                   }
                   onClick={() => translate(kind)}
                 >
@@ -1311,9 +1377,15 @@ export function Editor({
       )}
       {manage && (
         <DetailSettings
-          languages={dict.languages}
-          creditRoles={dict.roles}
-          types={relations}
+          options={{
+            languages: dict.languages,
+            countries,
+            forms: dict.forms,
+            roles: dict.roles,
+            primaryRoles: dict.primaryRoles,
+            tags: dict.tags,
+            relations,
+          }}
           language={e.language}
           initial={rules}
           close={() => showKinds(false)}
@@ -1654,7 +1726,7 @@ export function Importer({
   submit: EditProps["submit"];
   pick: ChooseRecord;
   batch?: boolean;
-  formatsChanged: (languages?: string[]) => void;
+  formatsChanged: EditProps["formatsChanged"];
 }) {
   const [manual, setManual] = useState<Work | null>(null);
   const [mode, set] = useState(batch ? 1 : 0),
@@ -1688,6 +1760,7 @@ export function Importer({
         topic,
         window.desktop.citationRules(),
         name,
+        data.terms,
       );
       if (batch && !read.backup) throw Error("请选择书库备份文件。");
       prepare(read.works);
@@ -1732,7 +1805,9 @@ export function Importer({
         .filter((l) => map.has(l.to) || data.works.some((x) => x.id === l.to))
         .map((l) => ({ ...l, to: map.get(l.to) || l.to })),
     }));
-    const mergeTerms = (k: keyof Data["terms"]) =>
+    const mergeTerms = (
+      k: "forms" | "primaryRoles" | "roles" | "languages" | "tags",
+    ) =>
       uniq([
         ...data.terms[k],
         ...(backup?.terms[k] || []),
@@ -1753,7 +1828,9 @@ export function Importer({
           ...(backup?.relations || []),
         ]),
         terms: {
+          ...(settings?.terms ?? data.terms),
           forms: mergeTerms("forms"),
+          primaryRoles: mergeTerms("primaryRoles"),
           roles: mergeTerms("roles"),
           languages: mergeTerms("languages"),
           tags: mergeTerms("tags"),
@@ -1924,7 +2001,10 @@ export function Importer({
         </div>
         <footer>
           {!batch && (
-            <button className="btn" onClick={() => setManual(newWork(topic))}>
+            <button
+              className="btn"
+              onClick={() => setManual(newWork(topic, undefined, ""))}
+            >
               <Plus />
               手动录入
             </button>

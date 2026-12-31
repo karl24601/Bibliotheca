@@ -1,6 +1,7 @@
 import {
   lang,
   languageOrder,
+  builtIn,
   languageOptions,
   detectLanguage,
   unknown,
@@ -22,7 +23,7 @@ export type Person = {
   id: string;
   name: string;
   nation: string;
-  role: "著" | "编";
+  role: string;
   detached?: boolean;
 };
 export type Volume = {
@@ -72,6 +73,11 @@ export type Data = {
   relations: string[];
   terms: {
     forms: string[];
+    fixedForms?: string[];
+    fixedRoles?: string[];
+    fixedTags?: string[];
+    primaryRoles: string[];
+    fixedCountries?: string[];
     roles: string[];
     languages: string[];
     tags: string[];
@@ -79,6 +85,7 @@ export type Data = {
   aliases: Record<string, string[]>;
 };
 export const types = ["教科书", "专著", "评注"];
+export const primaryRoles = ["著", "编"];
 export const roles = ["译者", "校对者", "注释者"];
 export const defaultRelations = ["文献译介", "理论回应"];
 export const relationLabel = (k: string) => (k === "对应语种" ? "文献译介" : k);
@@ -294,6 +301,7 @@ export const empty = (): Data => ({
   relations: [...defaultRelations],
   terms: {
     forms: [...types],
+    primaryRoles: [...primaryRoles],
     roles: [...roles],
     languages: languageOrder([], true),
     tags: [],
@@ -472,7 +480,7 @@ export const volume = (n: number, v: Partial<Volume> = {}): Volume => ({
 export function blank(v: Partial<Edition> = {}): Edition {
   const people = (v.people?.length ? v.people : readPeople(v.author || "")).map(
     (p) => ({
-      ...person(p.name, p.nation, p.id, p.role === "编" ? "编" : "著"),
+      ...person(p.name, p.nation, p.id, p.role ?? "著"),
       ...(p.detached ? { detached: true } : {}),
     }),
   );
@@ -518,7 +526,7 @@ export const newWork = (
   star: false,
   links: [],
   tags: [],
-  type: type.trim() || "专著",
+  type: type.trim(),
   sample: false,
 });
 export function authors(works: Work[], aliases: Data["aliases"] = {}) {
@@ -602,7 +610,7 @@ export function supplementEdition(
   for (const p of additions) {
     const name = p.name.trim();
     if (!name) continue;
-    const role = p.role === "编" ? "编" : "著";
+    const role = p.role ?? "著";
     const existing = people.find(
       (v) =>
         v.name.trim() &&
@@ -733,10 +741,15 @@ export function splitLanguages(old: any[]): Work[] {
   for (const w of old) {
     const legacyDescriptions = new Map<string, string>();
     const groups = new Map<string, Edition[]>();
+    // A cleared language must not split a multi-edition work on restore.
+    const cleared = w.editions.every((e: Edition) => e.language === unknown);
     for (const raw of w.editions) {
       const e = blank(raw);
       // Old editions had no per-person role. Upgrade only their generated volume numbers.
-      if (!raw.people?.some((v: Person) => v.role) && e.volumes.length <= 3) {
+      if (
+        !raw.people?.some((v: Person) => typeof v.role === "string") &&
+        e.volumes.length <= 3
+      ) {
         const count = e.volumes.length;
         e.volumes.forEach((v, i) => {
           if (
@@ -758,7 +771,7 @@ export function splitLanguages(old: any[]): Work[] {
           [e.title, e.year, "原版次", raw.edition].filter(Boolean).join("・"),
         );
       e.language = lang(raw.language);
-      const key = e.language === "未识别语言" ? e.id : e.language;
+      const key = e.language === unknown && !cleared ? e.id : e.language;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key)!.push(e);
     }
@@ -768,7 +781,7 @@ export function splitLanguages(old: any[]): Work[] {
           id: i ? uid() : w.id,
           topic: w.topic,
           tags: uniq(w.tags || []),
-          type: w.type?.trim() || "专著",
+          type: w.type?.trim() ?? "专著",
           star: !!w.star,
           note: [w.note, ...editions.map((e) => legacyDescriptions.get(e.id))]
             .filter(Boolean)
@@ -802,7 +815,16 @@ export function backupRules(v: any) {
 // Keep portable data independent of the desktop registry, file paths, local
 // OCR jobs and credentials. Only explicit bibliographic fields cross this boundary.
 export function portableBackup(d: Data, rules: unknown = d.rssRules): Data {
-  const { forms, roles, languages, tags } = d.terms;
+  const {
+    forms,
+    roles,
+    languages,
+    tags,
+    fixedForms,
+    fixedCountries,
+    fixedRoles,
+    fixedTags,
+  } = d.terms;
   return {
     ...backupRules(rules),
     topics: d.topics,
@@ -814,7 +836,17 @@ export function portableBackup(d: Data, rules: unknown = d.rssRules): Data {
     ),
     countries: d.countries,
     relations: d.relations,
-    terms: { forms, roles, languages, tags },
+    terms: {
+      primaryRoles: d.terms.primaryRoles ?? primaryRoles,
+      forms,
+      roles,
+      languages,
+      tags,
+      ...(fixedForms && { fixedForms }),
+      ...(fixedRoles && { fixedRoles }),
+      ...(fixedTags && { fixedTags }),
+      ...(fixedCountries && { fixedCountries }),
+    },
     aliases: Object.fromEntries(
       Object.entries(d.aliases).map(([id, names]) => {
         if (!Array.isArray(names) || names.some((n) => typeof n !== "string"))
@@ -888,6 +920,14 @@ export function hasBackupContent(d: Data | null) {
     (!!d.works.length ||
       !!d.feeds.length ||
       !!d.rssRules ||
+      !!d.countries.length ||
+      JSON.stringify(d.terms.forms) !== JSON.stringify(types) ||
+      JSON.stringify(d.terms.roles) !== JSON.stringify(roles) ||
+      JSON.stringify(d.terms.primaryRoles ?? primaryRoles) !==
+        JSON.stringify(primaryRoles) ||
+      !!d.terms.tags.length ||
+      JSON.stringify(d.terms.languages) !== JSON.stringify(builtIn) ||
+      JSON.stringify(d.relations) !== JSON.stringify(defaultRelations) ||
       !!Object.keys(d.aliases).length ||
       d.topics.length !== originalTopics.length ||
       d.topics.some(
@@ -932,33 +972,116 @@ export function migrate(d: any): Data {
     aliases: d.aliases || {},
   });
 }
-// Derive optional values from all saved editions, including volume credits.
-export function catalogOptions(works: Work[], languages: string[]) {
+// Clear only explicitly removed values. The same operation applies to the open draft.
+export function optionRemoval(
+  before: Pick<Data, "countries" | "terms">,
+  after: Pick<Data, "countries" | "terms">,
+) {
+  const removed = (values: string[], next: string[]) => {
+    const kept = new Set(next);
+    return new Set(values.filter((v) => !kept.has(v)));
+  };
+  const countries = removed(before.countries, after.countries);
+  const forms = removed(before.terms.forms, after.terms.forms);
+  const languages = removed(before.terms.languages, after.terms.languages);
+  const tags = removed(before.terms.tags, after.terms.tags);
+  const main = removed(
+    before.terms.primaryRoles ?? primaryRoles,
+    after.terms.primaryRoles ?? primaryRoles,
+  );
+  const other = removed(before.terms.roles, after.terms.roles);
+  const hasRole = (v: { credit: string }) =>
+    credits(v.credit).some((p) => other.has(p.role));
+  const affected = (w: Work) =>
+    forms.has(w.type) ||
+    (tags.size > 0 && w.tags.some((t) => tags.has(t))) ||
+    (countries.size + languages.size + main.size + other.size > 0 &&
+      w.editions.some(
+        (e) =>
+          languages.has(e.language) ||
+          e.people.some((p) => countries.has(p.nation) || main.has(p.role)) ||
+          (other.size > 0 && (hasRole(e) || e.volumes.some(hasRole))),
+      ));
+  const clearCredit = (v: { credit: string }) =>
+    other.size && hasRole(v)
+      ? creditText(
+          credits(v.credit).map((c) =>
+            other.has(c.role) ? { ...c, role: "" } : c,
+          ),
+        )
+      : v.credit;
+  const clear = (w: Work): Work => {
+    if (!affected(w)) return w;
+    return {
+      ...w,
+      type: forms.has(w.type) ? "" : w.type,
+      tags: w.tags.filter((t) => !tags.has(t)),
+      editions: w.editions.map((e) => ({
+        ...e,
+        language: languages.has(e.language) ? unknown : e.language,
+        people: e.people.map((p) => ({
+          ...p,
+          nation: countries.has(p.nation) ? "" : p.nation,
+          role: main.has(p.role) ? "" : p.role,
+        })),
+        credit: clearCredit(e),
+        volumes: e.volumes.map((v) => ({ ...v, credit: clearCredit(v) })),
+      })),
+    };
+  };
+  return { affected, clear };
+}
+// Keep the saved order. Only explicitly managed options survive their last use.
+function orderedOptions(previous: string[], available: string[]) {
+  const values = new Set(uniq(available));
+  return uniq([...previous, ...values]).filter((x) => values.has(x));
+}
+export function catalogOptions(
+  works: Work[],
+  terms?: Data["terms"] | null,
+  countries: string[] = [],
+) {
+  const editions = works.flatMap((w) => w.editions);
+  const fixedForms = terms?.fixedForms && uniq(terms.fixedForms);
+  const fixedRoles = terms?.fixedRoles && uniq(terms.fixedRoles);
+  const fixedTags = terms?.fixedTags && uniq(terms.fixedTags);
+  const fixedCountries = terms?.fixedCountries && uniq(terms.fixedCountries);
   return {
     terms: {
-      forms: uniq([
-        ...types,
-        ...works.map((w) => w.type).filter((t) => t !== "其他"),
+      forms: orderedOptions(terms?.forms ?? [], [
+        ...(fixedForms ?? types),
+        ...works.map((w) => w.type),
       ]),
-      languages: languageOptions(languages),
-      roles: uniq([
-        ...roles,
-        ...works
-          .flatMap((w) =>
-            w.editions.flatMap((e) =>
-              [e, ...e.volumes].flatMap((v) =>
-                credits(v.credit).map((c) => c.role),
-              ),
+      ...(fixedForms && { fixedForms }),
+      ...(fixedRoles && { fixedRoles }),
+      ...(fixedTags && { fixedTags }),
+      ...(fixedCountries && { fixedCountries }),
+      languages: languageOptions([
+        ...(terms?.languages ?? builtIn),
+        ...editions.map((e) => e.language),
+      ]),
+      primaryRoles: uniq([
+        ...(terms?.primaryRoles ?? primaryRoles),
+        ...editions.flatMap((e) => e.people.map((p) => p.role)),
+      ]),
+      roles: orderedOptions(terms?.roles ?? [], [
+        ...(fixedRoles ?? roles),
+        ...editions
+          .flatMap((e) =>
+            [e, ...e.volumes].flatMap((v) =>
+              credits(v.credit).map((c) => c.role),
             ),
           )
-          .filter((t) => !["评者", "其他责任者"].includes(t)),
+          .filter((t) => t !== "其他责任者"),
       ]),
-      tags: uniq(works.flatMap((w) => w.tags)),
+      tags: orderedOptions(terms?.tags ?? [], [
+        ...(fixedTags ?? []),
+        ...works.flatMap((w) => w.tags),
+      ]),
     },
-    countries: uniq([
-      ...works.flatMap((w) =>
-        w.editions.flatMap((e) => e.people.map((p) => p.nation)),
-      ),
+    countries: orderedOptions(countries, [
+      ...(fixedCountries ?? []),
+      ...editions.flatMap((e) => e.people.map((p) => p.nation)),
     ]),
   };
 }
@@ -968,7 +1091,7 @@ export function organize(d: Data): Data {
       ...w,
       links: w.links.map((l) => ({ ...l, kind: relationLabel(l.kind) })),
       tags: uniq(w.tags || []),
-      type: w.type?.trim() || "专著",
+      type: w.type?.trim() ?? "专著",
       editions: w.editions.map((e) => blank(e)),
     })),
   );
@@ -984,7 +1107,7 @@ export function organize(d: Data): Data {
     ...d,
     works,
     aliases,
-    ...catalogOptions(works, d.terms?.languages || []),
+    ...catalogOptions(works, d.terms, d.countries),
     relations: uniq([
       ...(d.relations || []).map(relationLabel),
       ...works.flatMap((w) => w.links.map((l) => l.kind)),

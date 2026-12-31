@@ -38,14 +38,48 @@ export function SearchOptions({
   disabled: boolean;
   update: (service: "web" | "catalog", checked: boolean) => void;
 }) {
-  const [open, expand] = useState(false),
-    [above, flip] = useState(false);
-  const toggle = useRef<HTMLButtonElement>(null);
-  const area = useRef<HTMLFieldSetElement>(null);
   const title =
     [web ? "AI 接口" : "", catalog ? "本地接口" : ""]
       .filter(Boolean)
       .join("、") || "关闭";
+  return (
+    <ResearchOptions label="联网检索" title={title} disabled={disabled}>
+      <label className="row researchOption">
+        <input
+          type="checkbox"
+          checked={web}
+          disabled={!official}
+          onChange={(e) => update("web", e.target.checked)}
+        />
+        AI 接口
+      </label>
+      <label className="row researchOption">
+        <input
+          type="checkbox"
+          checked={catalog}
+          onChange={(e) => update("catalog", e.target.checked)}
+        />
+        本地接口
+      </label>
+    </ResearchOptions>
+  );
+}
+
+export function ResearchOptions({
+  label,
+  title,
+  disabled,
+  children,
+}: {
+  label: string;
+  title: string;
+  disabled: boolean;
+  children: ReactNode;
+}) {
+  const [open, expand] = useState(false),
+    [above, flip] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const area = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
     if (!open) return;
     const outside = (e: Event) => {
@@ -74,16 +108,20 @@ export function SearchOptions({
         }
       }}
     >
-      <legend>联网检索</legend>
+      <legend>{label}</legend>
       <button
         type="button"
         className="folderToggle between"
-        aria-label="联网检索"
+        aria-label={label}
+        title={title}
         ref={toggle}
         aria-expanded={open}
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
-          flip(rect.bottom + 112 > innerHeight && rect.top > 112);
+          flip(
+            innerHeight - rect.bottom < 260 &&
+              rect.top - 66 > innerHeight - rect.bottom,
+          );
           expand(!open);
         }}
       >
@@ -92,23 +130,7 @@ export function SearchOptions({
       </button>
       {open && (
         <div className={"dropdown searchChoices" + (above ? " above" : "")}>
-          <label className="row researchOption">
-            <input
-              type="checkbox"
-              checked={web}
-              disabled={!official}
-              onChange={(e) => update("web", e.target.checked)}
-            />
-            AI 接口
-          </label>
-          <label className="row researchOption">
-            <input
-              type="checkbox"
-              checked={catalog}
-              onChange={(e) => update("catalog", e.target.checked)}
-            />
-            本地接口
-          </label>
+          {children}
         </div>
       )}
     </fieldset>

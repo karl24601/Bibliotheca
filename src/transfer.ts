@@ -4,6 +4,8 @@ import {
   csvRole,
   roleKey,
   roleName,
+  primaryRoles,
+  uniq,
   editionNumber,
   type Data,
   parent,
@@ -295,9 +297,8 @@ function mdNames(rows: { name: string; role: string }[]) {
     if (!groups.has(role)) groups.set(role, []);
     groups.get(role)!.push(mdField(p.name));
   }
-  return Array.from(
-    groups,
-    ([role, names]) => names.join("、") + " " + mdField(role || "著"),
+  return Array.from(groups, ([role, names]) =>
+    [names.join("、"), mdField(role)].filter(Boolean).join(" "),
   ).join("；");
 }
 function mdVolumes(count: number) {
@@ -338,13 +339,25 @@ export function markdownBooks(rows: Work[], rules = defaultRules) {
   );
 }
 
-function readByline(text: string, primary = false) {
+function readByline(
+  text: string,
+  labels: string[],
+  primary = false,
+  defaultRole = "著",
+) {
   return splitField(text, "；").flatMap((group) => {
-    const pair = group.match(primary ? /^(.+)\s+(著|编)$/ : /^(.+)\s+(\S+)$/);
-    const role = pair
-      ? roleName(unescapeField(pair[2]))
+    const suffix = labels.find((k) => group.endsWith(" " + mdField(k)));
+    const pair = suffix
+      ? [group, group.slice(0, -mdField(suffix).length).trim(), suffix]
       : primary
-        ? "著"
+        ? null
+        : group.match(/^(.+)\s+(\S+)$/);
+    const role = pair
+      ? primary
+        ? pair[2]
+        : roleName(unescapeField(pair[2]))
+      : primary
+        ? defaultRole
         : "其他责任者";
     return splitField(pair?.[1] || group, "、")
       .map(unescapeField)
@@ -353,7 +366,24 @@ function readByline(text: string, primary = false) {
   });
 }
 
-function readMarkdownBooks(s: string, topic: string) {
+type RoleOptions = Pick<Data["terms"], "roles" | "primaryRoles">;
+function readMarkdownBooks(s: string, topic: string, options?: RoleOptions) {
+  const longest = (a: string, b: string) => b.length - a.length;
+  const primary = uniq([
+    ...primaryRoles,
+    ...(options?.primaryRoles ?? []),
+  ]).sort(longest);
+  const other = uniq([
+    "译",
+    "校",
+    "注",
+    "评",
+    "编",
+    "其他责任者",
+    ...(options?.roles.map(roleKey) ?? []),
+  ]).sort(longest);
+  const defaultRole =
+    !options || options.primaryRoles.includes("著") ? "著" : "";
   const groups = new Map<string, Work>();
   let author = "",
     needsBook = false;
@@ -391,12 +421,12 @@ function readMarkdownBooks(s: string, topic: string) {
       throw invalid();
     const credit =
       parts.length > 1 ||
-      /\s+(?:译|校|注|评|编|其他责任者)$/.test(parts[0] || "")
-        ? creditText(readByline(parts.shift()!))
+      other.some((k) => parts[0]?.endsWith(" " + mdField(k)))
+        ? creditText(readByline(parts.shift()!, other))
         : "";
     const publisher = unescapeField(parts.join("・"));
-    const people = readByline(author, true).map((p) =>
-      person(p.name, "", "", p.role === "编" ? "编" : "著"),
+    const people = readByline(author, primary, true, defaultRole).map((p) =>
+      person(p.name, "", "", p.role),
     );
     const volumes = volumesByCount(count ?? 1);
     if (count !== undefined && count !== (volumes.length || 1)) throw invalid();
@@ -430,6 +460,7 @@ export function readRecords(
   topic: string,
   rules?: CitationRules,
   filename = "",
+  options?: RoleOptions,
 ) {
   const s = src.replace(/^\uFEFF/, "").trim(),
     works: Work[] = [];
@@ -441,7 +472,7 @@ export function readRecords(
       ) &&
       !/^(?:\{|\[\s*(?:\{|\]))/.test(s))
   )
-    return readMarkdownBooks(s, topic);
+    return readMarkdownBooks(s, topic, options);
   const push = (
     e: Partial<Edition>,
     type = "专著",
@@ -656,7 +687,15 @@ export function readRecords(
             series,
             note,
           ] = r.slice(layout.tail);
-          const codes = ["著", "编", "译", "注", "校"];
+          const codes = uniq([
+            "著",
+            "编",
+            "译",
+            "注",
+            "校",
+            ...(options?.primaryRoles ?? []),
+            ...(options?.roles.map(roleKey) ?? []),
+          ]);
           const roleCode = (text: string) =>
             codes.find((k) => csvRole(language, k) === text) || text;
           const readPairs = (columns: number[]) =>
@@ -675,7 +714,7 @@ export function readRecords(
               }));
             });
           const people = readPairs(layout.primary).map(({ name, role }) =>
-            person(name, "", "", role === "编" ? "编" : "著"),
+            person(name, "", "", role),
           );
           const long: Record<string, string> = {
             译: "译者",
@@ -685,9 +724,7 @@ export function readRecords(
           const credit = creditText(
             readPairs(layout.other).map(({ name, role }) => ({
               name,
-              role: Object.hasOwn(long, role)
-                ? long[role]
-                : role || "其他责任者",
+              role: Object.hasOwn(long, role) ? long[role] : role,
             })),
           );
           const volumes = volumesByCount(total);

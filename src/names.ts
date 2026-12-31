@@ -122,13 +122,14 @@ export function credits(text: string): Credit[] {
   return result;
 }
 export const formatCredits = (rows: Credit[]) =>
-  rows.map((p) => p.role + "：" + p.name).join("；");
+  rows.map((p) => (p.role ? p.role + "：" + p.name : p.name)).join("；");
 export function creditText(rows: Credit[]) {
   // An intentionally unsplit name may contain a legacy delimiter.
   if (
     rows.some(
       (p) =>
         /[，,、；;\/\\\n\r]/.test(p.name) ||
+        !p.role ||
         p.name !== p.name.trim() ||
         /[：:；;\n\r]/.test(p.role),
     )

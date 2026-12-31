@@ -182,6 +182,9 @@ small {
   font-size: 0.88rem;
   font-weight: 500;
 }
+.link.muted {
+  color: var(--gray);
+}
 .link:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
@@ -343,7 +346,14 @@ aside {
 main {
   margin-left: var(--side);
 }
+html {
+  scroll-padding-top: 66px;
+}
 .top {
+  position: sticky;
+  top: 0;
+  z-index: 9;
+  flex-shrink: 0;
   height: 70px;
   border-bottom: 1px solid var(--line);
   padding: 0 clamp(26px, 3.25vw, 65px);
@@ -1189,6 +1199,9 @@ body:has(.max) {
   }
   .mobileOpen aside {
     display: flex;
+  }
+  .mobileOpen .top {
+    z-index: 8;
   }
   .mobileOpen .shade {
     position: fixed;
@@ -2489,7 +2502,7 @@ main:has(.map) > .top,
 .linePerson {
   display: grid;
   grid-template-columns:
-    minmax(0, 1.36fr) 74px minmax(0, 1fr) minmax(0, 1.12fr)
+    minmax(0, 1.36fr) 128px minmax(0, 1fr) minmax(0, 1.12fr)
     28px;
   gap: 11px;
   align-items: center;
@@ -2641,7 +2654,7 @@ main:has(.map) > .top,
   gap: 6px;
 }
 .creditList select {
-  flex: 0 0 6.5rem;
+  flex: 0 0 8.2rem;
   min-width: 0;
 }
 .creditList > .link {
@@ -3026,12 +3039,30 @@ main:has(.map) > .top,
   padding-top: 19px;
   margin-top: 6px;
 }
-.kindChips svg {
-  height: 14px;
-  width: 14px;
-  color: #86868a;
+.roleSwitch button { flex: 1; }
+.rulePanel .tabs {
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
 }
-.kindChips button:hover svg {
+.rulePanel .tabs button {
+  font-size: .88rem;
+  padding-inline: 2px;
+}
+.optionList .row {
+  min-height: 40px;
+  padding: 3px 0 3px 3px;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+.optionList .row + .row {
+  border-top: 1px solid var(--line);
+}
+.optionList span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.optionList .icon:last-child:enabled:hover {
   color: #924842;
 }
 .creditList .row {
@@ -3086,6 +3117,8 @@ main:has(.map) > .top,
   background: linear-gradient(#fff9, transparent 65%);
 }
 .statRow {
+  --stat-inset: clamp(18px, 2.9vw, 52px);
+  column-gap: calc(2 * var(--stat-inset));
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   width: min(62%, 750px);
@@ -3098,13 +3131,10 @@ main:has(.map) > .top,
   min-width: 0;
   text-align: left;
 }
-.stat + .stat {
-  padding-left: clamp(18px, 2.9vw, 52px);
-}
 .stat + .stat:before {
   content: "";
   position: absolute;
-  left: 0;
+  left: calc(-1 * var(--stat-inset));
   inset-block: 4px;
   border-left: 1px solid #e6e6e6;
 }
@@ -3248,9 +3278,7 @@ main:has(.map) > .top,
 @media (max-width: 1150px) {
   .statRow {
     width: 76%;
-  }
-  .stat + .stat {
-    padding-left: 18px;
+    --stat-inset: 18px;
   }
   .stat small {
     font-size: 12px;
@@ -3275,6 +3303,7 @@ main:has(.map) > .top,
     grid-template-columns: 1fr;
   }
   .statRow {
+    --stat-inset: clamp(5px, 2vw, 14px);
     width: 100%;
   }
   .stat small {
@@ -4140,6 +4169,9 @@ textarea.promptText {
   border-radius: 7px;
 }
 .searchChoices {
+  max-height: min(36vh, 250px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
   left: 0;
   width: 100%;
   padding: 5px;

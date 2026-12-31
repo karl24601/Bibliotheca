@@ -62,6 +62,7 @@ import {
   responsibilityLines,
   setRoleFormats,
   languageOptions,
+  optionRemoval,
   summary,
   combine,
   drop,
@@ -586,6 +587,8 @@ function cleanFilter(data: Data, f?: typeof filters) {
     if (typeof f[k] === "string") result[k] = f[k];
   if (Array.isArray(f.hidden))
     result.hidden = hideLabels.filter((x) => f.hidden.includes(x));
+  if (!data.terms.forms.includes(result.type)) result.type = "";
+  if (!data.terms.languages.includes(result.language)) result.language = "";
   if (result.tag && !data.terms.tags.includes(result.tag)) result.tag = "";
   if (
     result.domain &&
@@ -637,16 +640,25 @@ export default function Page() {
   const [data, setData] = useState<Data>(initial),
     [error, setError] = useState("");
   const [, redraw] = useState(0);
-  const formatsChanged = (languages?: string[]) => {
-    if (languages?.some((k) => !data.terms.languages.includes(k)))
+  const formatsChanged = (
+    change: string[] | Pick<Data, "countries" | "terms" | "relations">,
+  ) => {
+    if (!Array.isArray(change))
+      save({
+        ...data,
+        ...change,
+        works: data.works.map(optionRemoval(data, change).clear),
+      });
+    else if (change.some((k) => !data.terms.languages.includes(k)))
       save({
         ...data,
         terms: {
           ...data.terms,
-          languages: languageOptions([...data.terms.languages, ...languages]),
+          languages: languageOptions([...data.terms.languages, ...change]),
         },
       });
     redraw((n) => n + 1);
+    return current.current;
   };
   const [autoBackups, configureBackups] = useState(false);
   const [destination, to] = useState("");
@@ -756,7 +768,12 @@ export default function Page() {
         for (const k of Object.keys(prev) as (keyof Views)[]) {
           const v = prev[k],
             f = cleanFilter(next, v.filter);
-          if (f.tag !== v.filter.tag || f.domain !== v.filter.domain)
+          if (
+            f.tag !== v.filter.tag ||
+            f.domain !== v.filter.domain ||
+            f.language !== v.filter.language ||
+            f.type !== v.filter.type
+          )
             result = { ...result, [k]: { ...v, filter: f } };
         }
         return result;
@@ -766,7 +783,9 @@ export default function Page() {
         const f = cleanFilter(next, v.filter);
         return !f.domain
           ? null
-          : f.tag === v.filter.tag
+          : f.tag === v.filter.tag &&
+              f.type === v.filter.type &&
+              f.language === v.filter.language
             ? v
             : { ...v, filter: f };
       });
@@ -1416,17 +1435,7 @@ export default function Page() {
                           <div className="filterPair">
                             {(
                               [
-                                [
-                                  "type",
-                                  "类型",
-                                  Array.from(
-                                    new Set([
-                                      ...data.terms.forms,
-                                      ...works.map((w) => w.type),
-                                    ]),
-                                  ),
-                                ],
-
+                                ["type", "类型", data.terms.forms],
                                 ["language", "语言", data.terms.languages],
                               ] as const
                             ).map(([k, label, values]) => (

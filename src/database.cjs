@@ -11,6 +11,7 @@ const {
   portableBackup,
   backupRules,
   hasBackupContent,
+  optionRemoval,
 } = require("./model.cjs");
 
 function validateData(d) {
@@ -24,6 +25,13 @@ function validateData(d) {
     !["forms", "roles", "languages", "tags"].every((k) =>
       strings(d.terms[k]),
     ) ||
+    ![
+      "fixedCountries",
+      "fixedForms",
+      "fixedRoles",
+      "fixedTags",
+      "primaryRoles",
+    ].every((k) => d.terms[k] === undefined || strings(d.terms[k])) ||
     !d.aliases ||
     !strings(d.topics) ||
     new Set(d.topics).size !== d.topics.length ||
@@ -60,7 +68,7 @@ function validateData(d) {
     )
       throw Error("书目信息或条目编号无效");
     if (
-      !w.type.trim() ||
+      (w.type !== "" && !w.type.trim()) ||
       !strings(w.tags) ||
       newest(w.editions).some((e, i) => w.editions[i] !== e)
     )
@@ -95,7 +103,7 @@ function validateData(d) {
           (p) =>
             p.id &&
             p.name &&
-            ["著", "编"].includes(p.role) &&
+            typeof p.role === "string" &&
             strings([p.name, p.nation, p.id]),
         )
       )
@@ -227,7 +235,8 @@ function library(folder, demo = false, existingFile = "") {
       topics: codes(catalog),
       ...require("./model.cjs").catalogOptions(
         works,
-        get("terms")?.languages || [],
+        get("terms"),
+        get("countries", []),
       ),
       relations: require("./model.cjs").uniq([
         ...(get("relationDefaults", false)
@@ -397,10 +406,7 @@ function library(folder, demo = false, existingFile = "") {
     set("countries", d.countries);
     set("kinds", d.relations);
     set("relationDefaults", true);
-    set("terms", {
-      ...d.terms,
-      tags: [...new Set(d.works.flatMap((w) => w.tags))],
-    });
+    set("terms", d.terms);
     set("aliases", d.aliases);
     set(
       "detachedBylines",
@@ -567,6 +573,7 @@ function library(folder, demo = false, existingFile = "") {
       (restore ||
         previous.works.length > d.works.length ||
         previous.topics.length > d.topics.length ||
+        previous.works.some(optionRemoval(previous, d).affected) ||
         previous.works.reduce((n, w) => n + w.editions.length, 0) >
           d.works.reduce((n, w) => n + w.editions.length, 0))
     )

@@ -82,7 +82,7 @@ export function languageOrder(xs: string[], includeDefault = false) {
   return seq.sort((a, b) => rank(a) - rank(b));
 }
 export const languageOptions = (items: string[]) =>
-  languageOrder(items, true).filter((k) => k !== unknown);
+  Array.from(new Set(items.map(lang))).filter((k) => k !== unknown);
 const signals: Record<string, RegExp> = {
   英文: /\b(the|of|with|without|in the|and|for|on|by|law|justice|laws|rights|handbook|property|history|legal|theory|introduction|understanding|book|review|contract|press)\b/gi,
   德文: /[äöüß]|\b(der|die|das|eines?|des|und|für|im|vom|zum|zur|dem|am|aus|mit|eine|verlag|kommentar|bgb|grundkurs|handbuch|recht|gesetz|einführung|rechts|deutsch|kapital)\b|\w*(?:recht|gesetz|lehre|buch|rechtswissenschaft|rechtlichen?)\b/gi,

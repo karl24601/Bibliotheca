@@ -1,4 +1,4 @@
-import { FollowUp, SearchOptions } from "./followup";
+import { FollowUp, SearchOptions, ResearchOptions } from "./followup";
 import { ResearchResults } from "./references";
 import {
   parseFeed,
@@ -581,6 +581,7 @@ export function Analysis({ data, open, save, toast, add }: Props) {
   const [type, mode] = useState(0),
     [topic, set] = useState(data.topics[0] || loose),
     [author, who] = useState(""),
+    [forms, setForms] = useState<string[][]>([[], []]),
     [ranges, rangesSet] = useState([
       ["", ""],
       ["", ""],
@@ -588,6 +589,12 @@ export function Analysis({ data, open, save, toast, add }: Props) {
     [msg, note] = useState(""),
     [busy, wait] = useState(false),
     [maximum, cap] = useState("100");
+  const selectedForms = data.terms.forms.filter((v) => forms[type].includes(v));
+  function selectForms(next: string[]) {
+    setForms(forms.map((row, i) => (i === type ? next : row)));
+    setManualIds([]);
+    clear();
+  }
   const [start, year] = ranges[type];
   const rangeLabel =
     start && year
@@ -616,7 +623,12 @@ export function Analysis({ data, open, save, toast, add }: Props) {
       .map((p) => p.id),
   );
   const subset = pool
-    .filter((w) => valid && (type ? !!author.trim() : inside(w.topic, topic)))
+    .filter(
+      (w) =>
+        valid &&
+        (!selectedForms.length || selectedForms.includes(w.type)) &&
+        (type ? !!author.trim() : inside(w.topic, topic)),
+    )
     .map((w) => ({
       ...w,
       editions: w.editions.filter(
@@ -776,6 +788,7 @@ export function Analysis({ data, open, save, toast, add }: Props) {
       const input = {
         研究范围: type ? author : label(data.catalog, topic),
         出版时间: rangeLabel,
+        ...(selectedForms.length ? { 文献类型: selectedForms } : {}),
         文献: refs.map((x) => x.input),
         检索资料: evidence?.sources,
       };
@@ -916,7 +929,7 @@ export function Analysis({ data, open, save, toast, add }: Props) {
           <div className="between">
             <span>出版时间</span>
             <button
-              className="link"
+              className="link muted"
               onClick={() => {
                 rangesSet(ranges.map((r, i) => (i === type ? ["", ""] : r)));
                 clear();
@@ -946,6 +959,36 @@ export function Analysis({ data, open, save, toast, add }: Props) {
             </small>
           )}
         </div>
+        <ResearchOptions
+          label="文献类型"
+          title={selectedForms.join("、") || "全部类型"}
+          disabled={busy || answering}
+        >
+          <label className="row researchOption">
+            <input
+              type="checkbox"
+              checked={!selectedForms.length}
+              onChange={() => selectForms([])}
+            />
+            全部类型
+          </label>
+          {data.terms.forms.map((v) => (
+            <label className="row researchOption" key={v}>
+              <input
+                type="checkbox"
+                checked={selectedForms.includes(v)}
+                onChange={(e) =>
+                  selectForms(
+                    e.target.checked
+                      ? [...selectedForms, v]
+                      : selectedForms.filter((x) => x !== v),
+                  )
+                }
+              />
+              {v}
+            </label>
+          ))}
+        </ResearchOptions>
         <label>
           数量上限
           <input

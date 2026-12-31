@@ -20,12 +20,21 @@ export function Choice({
   placeholder?: string;
   disabled?: boolean;
 }) {
+  const hintOnly = placeholder?.startsWith("选择") ?? false;
   const [adding, start] = useState(false),
     [text, write] = useState("");
   function save() {
     const v = kind === "语言" ? lang(text) : text.trim();
     if (kind === "语言" && v === unknown) return;
-    if (!v || v === "__create__" || (kind === "责任方式" && /[;；:：]/.test(v)))
+    if (
+      !v ||
+      (hintOnly && v === placeholder) ||
+      (kind === "类型" && v === "选择类型") ||
+      (kind === "国家" && v === "选择国籍") ||
+      (kind === "语言" && v === "选择语言") ||
+      v === "__create__" ||
+      (kind === "责任方式" && /[;；:：]/.test(v))
+    )
       return;
     add(v);
     set(v);
@@ -81,7 +90,11 @@ export function Choice({
         e.target.value === "__create__" ? start(true) : set(e.target.value)
       }
     >
-      {placeholder && <option value="">{placeholder}</option>}
+      {placeholder && (!hintOnly || !value) && (
+        <option value="" hidden={hintOnly} disabled={hintOnly}>
+          {placeholder}
+        </option>
+      )}
       {value && !items.includes(value) && (
         <option hidden={kind === "语言"}>{value}</option>
       )}

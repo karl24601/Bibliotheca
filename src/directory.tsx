@@ -68,8 +68,8 @@ export function Authors({ data, q, open, save, focus, focusOn }: Props) {
   const people = authors(data.works, data.aliases);
   const [query, search] = useState(""),
     [bar, toggle] = useState(false),
-    [language, languageFilter] = useState(""),
-    [form, type] = useState(""),
+    [languageChoice, languageFilter] = useState(""),
+    [typeChoice, type] = useState(""),
     [field, domain] = useState("");
   const matches = people.filter((p) =>
     [q, query].every(
@@ -84,6 +84,10 @@ export function Authors({ data, q, open, save, focus, focusOn }: Props) {
     [other, merge] = useState(""),
     [extra, write] = useState(""),
     [pool, setPool] = useState(data.countries);
+  const form = data.terms.forms.includes(typeChoice) ? typeChoice : "";
+  const language = data.terms.languages.includes(languageChoice)
+    ? languageChoice
+    : "";
   const listed =
     a?.works.filter(
       (w) =>
@@ -229,11 +233,9 @@ export function Authors({ data, q, open, save, focus, focusOn }: Props) {
                 onChange={(e) => type(e.target.value)}
               >
                 <option value="">全部类型</option>
-                {uniq([...data.terms.forms, ...a.works.map((w) => w.type)]).map(
-                  (t) => (
-                    <option key={t}>{t}</option>
-                  ),
-                )}
+                {data.terms.forms.map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
               </select>
               <select
                 aria-label="作品知识领域"

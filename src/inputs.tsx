@@ -1,16 +1,26 @@
 import { LanguageChoice } from "./choice";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { Search, Check, Plus, Trash2, RotateCcw, X } from "lucide-react";
+import {
+  Search,
+  Check,
+  Plus,
+  Trash2,
+  RotateCcw,
+  X,
+  ChevronUp,
+  ChevronDown,
+} from "lucide-react";
 import {
   containsText,
   editionPattern,
   ordinal,
   lang,
-  languageOptions,
+  unknown,
+  relationLabel,
   roleLabel,
   roleKey,
   uniq,
-  roleKeys,
+  roleName,
   type RoleFormats,
   type EditionFormats,
   matchingAuthors,
@@ -303,37 +313,49 @@ export function AuthorMatch({
     </Modal>
   );
 }
+const optionNames = {
+  countries: "国籍",
+  languages: "语言",
+  primaryRoles: "主要责任方式",
+  roles: "其他责任方式",
+  forms: "文献类型",
+  tags: "标签",
+  relations: "文献关联",
+};
+type Group = keyof typeof optionNames;
+export type DetailOptions = Record<Group, string[]>;
+
 export function DetailSettings({
-  languages,
-  creditRoles,
+  options,
   language,
   initial,
-  types,
   close,
   save,
 }: {
-  languages: string[];
-  creditRoles: string[];
+  options: DetailOptions;
   initial: NameRules;
   language: string;
-  types: string[];
   close: () => void;
   save: (
     rules: NameRules,
-    kinds: string[],
+    next: DetailOptions,
     formats: EditionFormats,
     roles: RoleFormats,
-    languages: string[],
   ) => void;
 }) {
-  const [allLanguages, updateLanguages] = useState(() =>
-    languageOptions(languages),
-  );
+  const [deleting, confirmDelete] = useState("");
+  const [lists, update] = useState(options);
+  const [group, switchGroup] = useState<Group>("countries");
+  const [drafts, write] = useState<Partial<Record<Group, string>>>({});
+  const items = lists[group];
+  const managingRoles = group === "primaryRoles" || group === "roles";
+  const caption = (v: string) => (group === "roles" ? roleKey(v) : v);
+  const allLanguages = lists.languages;
   const addLanguage = (v: string) =>
-    updateLanguages(languageOptions([...allLanguages, v]));
+    update({ ...lists, languages: uniq([...allLanguages, v]) });
   const current = allLanguages.includes(lang(language))
     ? lang(language)
-    : "中文";
+    : allLanguages[0] || "";
   const [locale, select] = useState(current),
     [formats, change] = useState<EditionFormats>(() =>
       window.desktop.editionFormats(),
@@ -342,20 +364,69 @@ export function DetailSettings({
     [roles, changeRoles] = useState<RoleFormats>(() =>
       window.desktop.roleFormats(),
     );
-  const keys = uniq([...roleKeys, ...creditRoles.map(roleKey)]);
-  const [role, chooseRole] = useState(keys[0]);
+  const keys = uniq([...lists.primaryRoles, ...lists.roles.map(roleKey)]);
+  const [selectedRole, chooseRole] = useState(keys[0]);
+  const role = keys.includes(selectedRole) ? selectedRole : keys[0] || "";
   const entries = Object.hasOwn(roles, roleLang) ? roles[roleLang] : {};
   const pattern = Object.hasOwn(formats, locale)
     ? formats[locale]
     : editionPattern(locale, {});
   const [rules, edit] = useState(initial),
-    [kinds, update] = useState(types),
-    [text, write] = useState(""),
     [error, warn] = useState("");
+  function withDrafts(groups: Group[]) {
+    const result = { ...lists };
+    for (const k of groups) {
+      const text = drafts[k]?.trim();
+      if (!text) continue;
+      const value =
+        k === "languages"
+          ? lang(text)
+          : k === "relations"
+            ? relationLabel(text)
+            : k === "roles"
+              ? roleName(text)
+              : text;
+      if (
+        value === "__create__" ||
+        ((k === "roles" || k === "primaryRoles") &&
+          (/[;；:：、]/.test(text) || text === "选择责任方式")) ||
+        (k === "languages" && value === unknown) ||
+        (k === "countries" && value === "选择国籍") ||
+        (k === "relations" && value === "选择关联类型") ||
+        (k === "languages" && value === "选择语言") ||
+        (k === "forms" && ["选择类型", "选择文献类型"].includes(value))
+      ) {
+        switchGroup(k);
+        warn("请填写有效的" + optionNames[k]);
+        return;
+      }
+      result[k] = uniq([...result[k], value]);
+    }
+    return result;
+  }
   function add() {
-    const k = text.trim();
-    if (k && !kinds.includes(k)) update([...kinds, k]);
-    write("");
+    const next = withDrafts([group]);
+    if (!next) return;
+    if (!allLanguages.length && next.languages.length) {
+      select(next.languages[0]);
+      chooseLang(next.languages[0]);
+    }
+    update(next);
+    write({ ...drafts, [group]: "" });
+    warn("");
+  }
+  function move(i: number, delta: number) {
+    const next = items.slice();
+    next.splice(i + delta, 0, ...next.splice(i, 1));
+    update({ ...lists, [group]: next });
+  }
+  function remove(value: string) {
+    const next = items.filter((v) => v !== value);
+    if (group === "languages") {
+      if (locale === value) select(next[0] || "");
+      if (roleLang === value) chooseLang(next[0] || "");
+    }
+    update({ ...lists, [group]: next });
   }
   return (
     <Modal title="文献设置" close={close}>
@@ -408,126 +479,206 @@ export function DetailSettings({
             </label>
           ))}
         </div>
-        <div className="between kindTitle">
-          <h3>版次格式</h3>
-          <div className="row">
-            <small className="formatDemo">
-              {["1", "2", "3"]
-                .map((n) => ordinal(n, locale, formats))
-                .join("・")}
-            </small>
-            <button
-              className="icon"
-              title="重置为默认"
-              onClick={() => {
-                const next = { ...formats };
-                delete next[locale];
-                change(next);
-              }}
-            >
-              <RotateCcw />
-            </button>
-          </div>
+        {!!allLanguages.length && (
+          <>
+            <div className="between kindTitle">
+              <h3>责任方式</h3>
+              <button
+                className="icon"
+                title="重置为默认"
+                onClick={() => {
+                  const copy = { ...roles };
+                  delete copy[roleLang];
+                  changeRoles(copy);
+                }}
+              >
+                <RotateCcw />
+              </button>
+            </div>
+            {!!keys.length && (
+              <div className="roleFormats">
+                <LanguageChoice
+                  label="责任方式语言"
+                  value={roleLang}
+                  items={allLanguages}
+                  add={addLanguage}
+                  set={chooseLang}
+                />
+                <select
+                  aria-label="责任方式"
+                  value={role}
+                  onChange={(e) => chooseRole(e.target.value)}
+                >
+                  {keys.map((k) => (
+                    <option key={k}>{k}</option>
+                  ))}
+                </select>
+                <input
+                  aria-label={"责任方式" + role}
+                  value={
+                    Object.hasOwn(entries, role)
+                      ? entries[role]
+                      : roleLabel(roleLang, role, {})
+                  }
+                  maxLength={52}
+                  placeholder={roleLabel(roleLang, role, {})}
+                  onChange={(e) =>
+                    changeRoles({
+                      ...roles,
+                      [roleLang]: { ...entries, [role]: e.target.value },
+                    })
+                  }
+                />
+              </div>
+            )}
+            <div className="between kindTitle">
+              <h3>版次格式</h3>
+              <div className="row">
+                <small className="formatDemo">
+                  {["1", "2", "3"]
+                    .map((n) => ordinal(n, locale, formats))
+                    .join("・")}
+                </small>
+                <button
+                  className="icon"
+                  title="重置为默认"
+                  onClick={() => {
+                    const next = { ...formats };
+                    delete next[locale];
+                    change(next);
+                  }}
+                >
+                  <RotateCcw />
+                </button>
+              </div>
+            </div>
+            <div className="rulePatterns">
+              <LanguageChoice
+                label="版次语言"
+                value={locale}
+                items={allLanguages}
+                add={addLanguage}
+                set={select}
+              />
+              <input
+                aria-label="版次格式"
+                maxLength={100}
+                spellCheck={false}
+                value={pattern}
+                placeholder="{n}"
+                onChange={(e) =>
+                  change({ ...formats, [locale]: e.target.value })
+                }
+              />
+            </div>
+          </>
+        )}
+        <h3 className="kindTitle">选项管理</h3>
+        <div className="tabs">
+          {(
+            [
+              "countries",
+              "languages",
+              "primaryRoles",
+              "forms",
+              "tags",
+              "relations",
+            ] as const
+          ).map((k) => {
+            const on = k === "primaryRoles" ? managingRoles : k === group;
+            return (
+              <button
+                key={k}
+                className={on ? "on" : ""}
+                aria-pressed={on}
+                onClick={() => {
+                  if (!on) switchGroup(k);
+                  warn("");
+                }}
+              >
+                {k === "primaryRoles" ? "责任方式" : optionNames[k]}
+              </button>
+            );
+          })}
         </div>
-        <div className="rulePatterns">
-          <LanguageChoice
-            label="版次语言"
-            value={locale}
-            items={allLanguages}
-            add={addLanguage}
-            set={select}
-          />
-          <input
-            aria-label="版次格式"
-            maxLength={100}
-            spellCheck={false}
-            value={pattern}
-            placeholder="{n}"
-            onChange={(e) => change({ ...formats, [locale]: e.target.value })}
-          />
-        </div>
-        <div className="between kindTitle">
-          <h3>责任方式</h3>
-          <button
-            className="icon"
-            title="重置为默认"
-            onClick={() => {
-              const copy = { ...roles };
-              delete copy[roleLang];
-              changeRoles(copy);
-            }}
-          >
-            <RotateCcw />
-          </button>
-        </div>
-        <div className="roleFormats">
-          <LanguageChoice
-            label="责任方式语言"
-            value={roleLang}
-            items={allLanguages}
-            add={addLanguage}
-            set={chooseLang}
-          />
-          <select
-            aria-label="责任方式"
-            value={role}
-            onChange={(e) => chooseRole(e.target.value)}
-          >
-            {keys.map((k) => (
-              <option key={k}>{k}</option>
+        {managingRoles && (
+          <div className="switch roleSwitch">
+            {(["primaryRoles", "roles"] as const).map((k) => (
+              <button
+                key={k}
+                className={group === k ? "on" : ""}
+                aria-pressed={group === k}
+                onClick={() => {
+                  switchGroup(k);
+                  warn("");
+                }}
+              >
+                {k === "primaryRoles" ? "主要责任者" : "其他责任者"}
+              </button>
             ))}
-          </select>
-          <input
-            aria-label={"责任方式" + role}
-            value={
-              Object.hasOwn(entries, role)
-                ? entries[role]
-                : roleLabel(roleLang, role, {})
-            }
-            maxLength={52}
-            placeholder={roleLabel(roleLang, role, {})}
-            onChange={(e) =>
-              changeRoles({
-                ...roles,
-                [roleLang]: { ...entries, [role]: e.target.value },
-              })
-            }
-          />
-        </div>
-        <h3 className="kindTitle">关联类型</h3>
+          </div>
+        )}
         <div className="row">
           <input
-            aria-label="新增关联类型"
-            value={text}
-            onChange={(e) => write(e.target.value)}
+            aria-label={"新增" + optionNames[group]}
+            placeholder={"新增" + optionNames[group]}
+            maxLength={
+              group === "relations" ? undefined : group === "tags" ? 60 : 48
+            }
+            value={drafts[group] || ""}
+            onChange={(e) => {
+              write({ ...drafts, [group]: e.target.value });
+              warn("");
+            }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) add();
+              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                add();
+              }
             }}
           />
           <button
-            title="新增关联类型"
-            disabled={!text.trim()}
+            title={"新增" + optionNames[group]}
+            disabled={!drafts[group]?.trim()}
             className="btn"
             onClick={add}
           >
             <Plus />
           </button>
         </div>
-        {!!kinds.length && (
-          <div className="row wrap kindChips">
-            {kinds.map((k) => (
+        <div className="optionList">
+          {items.map((v, i) => (
+            <div className="row" key={v}>
+              <span>{caption(v)}</span>
               <button
-                key={k}
-                title={"删除关联类型 " + k}
-                className="btn smallBtn"
-                onClick={() => update(kinds.filter((x) => x !== k))}
+                className="icon"
+                title={"上移 " + caption(v)}
+                disabled={!i}
+                onClick={() => move(i, -1)}
               >
-                {k}
+                <ChevronUp />
+              </button>
+              <button
+                className="icon"
+                title={"下移 " + caption(v)}
+                disabled={i === items.length - 1}
+                onClick={() => move(i, 1)}
+              >
+                <ChevronDown />
+              </button>
+              <button
+                className="icon"
+                aria-label={"删除 " + caption(v)}
+                title={"删除 " + caption(v)}
+                onClick={() =>
+                  group === "relations" ? remove(v) : confirmDelete(v)
+                }
+              >
                 <Trash2 />
               </button>
-            ))}
-          </div>
-        )}
+            </div>
+          ))}
+        </div>
       </div>
       <footer>
         {error && (
@@ -549,18 +700,17 @@ export function DetailSettings({
               return;
             }
             try {
+              const next = withDrafts(Object.keys(drafts) as Group[]);
+              if (!next) return;
               save(
                 rules,
-                text.trim() && !kinds.includes(text.trim())
-                  ? [...kinds, text.trim()]
-                  : kinds,
+                next,
                 Object.fromEntries(
                   Object.entries(formats)
                     .map(([k, v]) => [k, v.trim()])
                     .filter(([, v]) => v),
                 ),
                 roles,
-                allLanguages,
               );
             } catch {
               warn("设置保存失败");
@@ -570,6 +720,30 @@ export function DetailSettings({
           保存
         </button>
       </footer>
+      {deleting && (
+        <Modal
+          title={"删除" + optionNames[group] + "「" + caption(deleting) + "」"}
+          close={() => confirmDelete("")}
+        >
+          <div className="body">
+            删除该选项后，相关条目中对应的选项将被清空。是否删除？
+          </div>
+          <footer>
+            <button className="btn" onClick={() => confirmDelete("")}>
+              取消
+            </button>
+            <button
+              className="btn primary"
+              onClick={() => {
+                remove(deleting);
+                confirmDelete("");
+              }}
+            >
+              确认
+            </button>
+          </footer>
+        </Modal>
+      )}
     </Modal>
   );
 }
