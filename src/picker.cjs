@@ -1,4 +1,13 @@
-const { BrowserWindow, Menu, session, dialog, shell } = require("electron");
+const {
+  BrowserWindow,
+  WebContentsView,
+  Menu,
+  session,
+  dialog,
+  shell,
+} = require("electron");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const {
   targetURL,
   searchURL,
@@ -92,29 +101,61 @@ function pickBook(owner, source, query) {
     goodreads: "Goodreads",
     openlibrary: "Open Library",
   }[source];
+  const mac = process.platform === "darwin";
+  const isolated = {
+    sandbox: true,
+    contextIsolation: true,
+    nodeIntegration: false,
+    webviewTag: false,
+    devTools: false,
+    webSecurity: true,
+  };
+  const catalog = {
+    ...isolated,
+    session: ephemeral,
+    preload: path.join(__dirname, "picker-preload.cjs"),
+  };
   const win = new BrowserWindow({
     parent: owner,
     modal: true,
     width: 1080,
     height: 800,
+    ...(mac && { show: false, minWidth: 420, minHeight: 240 }),
     autoHideMenuBar: false,
     title: name,
-    icon: require("node:path").join(
+    icon: path.join(
       __dirname,
       process.platform === "win32" ? "icon.ico" : "icon.png",
     ),
-    webPreferences: {
-      session: ephemeral,
-      preload: require("node:path").join(__dirname, "picker-preload.cjs"),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      webviewTag: false,
-      devTools: false,
-      webSecurity: true,
-    },
+    webPreferences: mac
+      ? {
+          ...isolated,
+          partition: "bibliotheca-picker-bar",
+          preload: path.join(__dirname, "picker-bar.cjs"),
+        }
+      : catalog,
   });
-  const wc = win.webContents;
+  // macOS sheets have no per-window menu. Keep controls outside the remote page.
+  const view = mac ? new WebContentsView({ webPreferences: catalog }) : null;
+  const wc = view ? view.webContents : win.webContents;
+  if (view) {
+    win.contentView.addChildView(view);
+    const layout = () => {
+      const [width, height] = win.getContentSize();
+      const top = 56; // picker-bar.html
+      view.setBounds({
+        x: 0,
+        y: top,
+        width,
+        height: Math.max(0, height - top),
+      });
+    };
+    layout();
+    win.on("resize", layout);
+    win.once("closed", () => {
+      if (!wc.isDestroyed()) wc.close({ waitForBeforeUnload: false });
+    });
+  }
   let seq = 0;
   function selectedMetadata(url, complete = false) {
     const id = ++seq;
@@ -235,11 +276,30 @@ function pickBook(owner, source, query) {
     }, 800);
   }
   win.on("closed", invalidate);
+  let ready = false,
+    reading = false;
+  function selectable() {
+    if (!ready || reading || !alive() || failedURL || lastStatus >= 400)
+      return false;
+    const url = wc.getURL();
+    return ok(url) && !!targetURL(url);
+  }
+  function updateBar() {
+    if (mac && alive() && !win.webContents.isDestroyed())
+      win.webContents.send(
+        "picker:state",
+        selectable(),
+        wc.navigationHistory.canGoBack(),
+      );
+  }
+
   wc.on("did-start-navigation", (event, url, same, main) => {
     if (!(event.isMainFrame ?? main) || (event.isSameDocument ?? same)) return;
     invalidate();
     failedURL = "";
     lastStatus = 0;
+    ready = false;
+    updateBar();
   });
   wc.on("did-navigate", (_, url, status) => {
     lastStatus = status;
@@ -257,21 +317,23 @@ function pickBook(owner, source, query) {
     if (main && code !== -3) failure(url, code);
   });
   wc.on("did-stop-loading", () => {
+    updateBar();
     if (failedURL && alive() && lastStatus !== 200)
       failure(failedURL, failedCode);
   });
   let finish;
   return new Promise((resolve) => {
-    let hit = null,
-      reading = false;
+    let hit = null;
     finish = (value) => {
+      if (win.isDestroyed()) return;
       hit = value;
-      if (alive()) win.destroy();
+      win.destroy();
     };
     win.on("closed", () => resolve(hit));
     async function read() {
-      if (reading || win.isDestroyed()) return;
+      if (reading || !alive()) return;
       reading = true;
+      updateBar();
       try {
         const url = wc.getURL();
         if (!ok(url) || !targetURL(url))
@@ -318,37 +380,96 @@ function pickBook(owner, source, query) {
           });
       } finally {
         reading = false;
+        updateBar();
       }
     }
-    win.setMenu(
-      Menu.buildFromTemplate([
-        {
-          label: "选取",
-          click: read,
-        },
-        {
-          label: "返回",
-          click: () => {
-            if (wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-          },
-        },
-        {
-          label: "刷新",
-          click: () => {
-            if (!alive()) return;
-            if (!ok(wc.getURL())) return navigate(entry);
-            invalidate();
-            attempt = 0;
-            failedURL = "";
-            wc.reload();
-          },
-        },
-        { label: "取消", click: () => win.close() },
-      ]),
-    );
-    prepare().then(() => {
-      if (!epoch) navigate(entry);
+    function back() {
+      if (alive() && wc.navigationHistory.canGoBack())
+        wc.navigationHistory.goBack();
+    }
+    function refresh() {
+      if (!alive()) return;
+      if (!ok(wc.getURL())) return navigate(entry);
+      invalidate();
+      attempt = 0;
+      failedURL = "";
+      wc.reload();
+    }
+    function start() {
+      prepare().then(() => {
+        if (!epoch) navigate(entry);
+      });
+    }
+    if (!mac) {
+      win.setMenu(
+        Menu.buildFromTemplate([
+          { label: "选取", click: read },
+          { label: "返回", click: back },
+          { label: "刷新", click: refresh },
+          { label: "取消", click: () => win.close() },
+        ]),
+      );
+      start();
+      return;
+    }
+
+    const bar = win.webContents;
+    const file = path.join(__dirname, "picker-bar.html");
+    const barURL = pathToFileURL(file).href;
+    const cancel = () => finish(null);
+    function select() {
+      if (selectable()) void read();
+    }
+    bar.setWindowOpenHandler(() => ({ action: "deny" }));
+    bar.on("will-navigate", (event) => event.preventDefault());
+    bar.ipc.on("picker:action", (event, action) => {
+      if (
+        event.senderFrame !== bar.mainFrame ||
+        event.senderFrame?.url !== barURL
+      )
+        return;
+      if (action === "select") select();
+      else if (action === "cancel") cancel();
+      else if (action === "refresh") refresh();
+      else if (action === "back") back();
     });
+    for (const contents of [bar, wc]) {
+      contents.on("before-input-event", (event, key) => {
+        if (
+          key.type !== "keyDown" ||
+          key.isComposing ||
+          key.shift ||
+          key.alt ||
+          key.control
+        )
+          return;
+        const command = key.meta && key.key.toLowerCase();
+        if ((!key.meta && key.key === "Escape") || command === "w") {
+          event.preventDefault();
+          cancel();
+        } else if (command === "enter" || command === "r") {
+          event.preventDefault();
+          if (!key.isAutoRepeat) command === "enter" ? select() : refresh();
+        }
+      });
+    }
+    wc.on("dom-ready", () => {
+      ready = true;
+      updateBar();
+    });
+    wc.on("did-navigate-in-page", updateBar);
+    wc.on("render-process-gone", () => {
+      ready = false;
+      updateBar();
+    });
+    // A broken toolbar must never leave the owner blocked by an empty sheet.
+    bar.on("preload-error", cancel);
+    bar.on("render-process-gone", cancel);
+    win.loadFile(file).then(() => {
+      if (!alive()) return;
+      win.show();
+      start();
+    }, cancel);
   });
 }
 module.exports = { pickBook };
