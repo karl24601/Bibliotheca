@@ -23,6 +23,7 @@ import {
   inside,
   label,
   recode,
+  domainMove,
   siblingPlan,
   removeDomain,
   parent,
@@ -336,7 +337,11 @@ export function Domains({
   focusOn,
   nav,
   add,
-}: Props & { nav: (i: number, t: string) => void; add: (t: string) => void }) {
+}: Omit<Props, "save"> & {
+  save: (d: Data, move?: (code: string) => string) => void;
+  nav: (i: number, t: string) => void;
+  add: (t: string) => void;
+}) {
   const { catalog, topics, works } = data,
     count = counts(works);
   const [expanded, expand] = useState<string[]>(() =>
@@ -370,7 +375,7 @@ export function Domains({
     if (!slot || input.dataset.done) return;
     input.dataset.done = "yes";
     if (input.value.trim()) {
-      save(slot.insert(input.value));
+      save(slot.insert(input.value), slot.map);
       expand(
         uniq([...expanded.map(slot.map), ...ancestry(slot.code).slice(0, -1)]),
       );
@@ -666,6 +671,9 @@ export function Domains({
                     throw Error("请填写本级编码，父级编码由系统自动添加。");
                   save(
                     recode(data, editing.old, code, editing.name, editing.note),
+                    editing.old && editing.old !== code
+                      ? domainMove(editing.old, code)
+                      : undefined,
                   );
                   pick(code);
                   set(null);

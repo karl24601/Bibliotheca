@@ -1,5 +1,15 @@
 import { LanguageChoice } from "./choice";
-import { relationColor } from "./diagram";
+import { branchColor, hexColor, relationColor } from "./diagram";
+import {
+  defaultView,
+  filters,
+  hideLabels,
+  orders,
+  restoreOptions,
+  optionsRemoved,
+  type View,
+  type Views,
+} from "./views";
 import { Home } from "./home";
 import { TagFilter } from "./inputs";
 import { sample } from "./sample";
@@ -9,6 +19,7 @@ import { Users, FolderTree, Check, Database } from "lucide-react";
 import { memo, Fragment, useState, useEffect, useRef } from "react";
 import {
   LibraryBig,
+  Pipette,
   Plug,
   Copy,
   KeyRound,
@@ -553,75 +564,30 @@ const modules = [
   { title: "知识领域", Icon: FolderTree },
   { title: "首页", Icon: Logo },
 ] as const;
-const hideLabels = [
-  "空白领域",
-  "文献编码",
-  "文献数量",
-  "单一版本",
-  "多个版本",
-  "责任方式",
-];
-const orders = [
-  { k: "作者音序", i: "author", forward: "A–Z", reverse: "Z–A" },
-  { k: "标题音序", i: "title", forward: "A–Z", reverse: "Z–A" },
-  { k: "添加时间", i: "added", forward: "新到旧", reverse: "旧到新" },
-  { k: "出版时间", i: "year", forward: "新到旧", reverse: "旧到新" },
-  { k: "版本数量", i: "editions", forward: "多到少", reverse: "少到多" },
-] as const;
-type Order = (typeof orders)[number]["i"] | "recent";
 const pinyin = new Intl.Collator("zh-Hans-CN-u-co-pinyin");
-const filters = {
-  hidden: ["空白领域"],
-  // null hides all kinds, including any added later. [] shows all.
-  hiddenRelations: null as string[] | null,
-  tag: "",
-  type: "",
-
-  language: "",
-  from: "",
-  to: "",
-  domain: "",
-};
-type View = { filter: typeof filters; sort: Order; descending: boolean };
-type Views = Record<"library" | "favorites" | "history", View>;
-function cleanFilter(data: Data, f?: typeof filters) {
-  const result = { ...filters };
-  if (!f) return result;
-  for (const k of ["from", "to", "type", "language", "tag", "domain"] as const)
-    if (typeof f[k] === "string") result[k] = f[k];
-  if (Array.isArray(f.hidden))
-    result.hidden = hideLabels.filter((x) => f.hidden.includes(x));
-  if (Array.isArray(f.hiddenRelations)) {
-    const hidden = f.hiddenRelations.filter((k) => data.relations.includes(k));
-    result.hiddenRelations =
-      hidden.length === f.hiddenRelations.length ? f.hiddenRelations : hidden;
-  }
-  if (!data.terms.forms.includes(result.type)) result.type = "";
-  if (!data.terms.languages.includes(result.language)) result.language = "";
-  if (result.tag && !data.terms.tags.includes(result.tag)) result.tag = "";
-  if (
-    result.domain &&
-    result.domain !== loose &&
-    !data.topics.includes(result.domain)
-  )
-    result.domain = "";
-  return result;
-}
 function RelationFilter({
   kinds,
   hidden,
   set,
+  colors,
+  setColor,
 }: {
   kinds: string[];
   hidden: string[] | null;
   set: (v: string[] | null) => void;
+  colors: Views["relationColors"];
+  setColor: (kind: string, color: string) => void;
 }) {
+  const [editing, edit] = useState("");
+  const [value, input] = useState("");
   const selected = hidden ?? kinds;
+  const color = hexColor(value);
+  const valid = !value.trim() || !!color;
+  const cancel = () => edit("");
   if (!kinds.length) return null;
   return (
     <div className="relationFilter" role="group" aria-label="文献关联">
-      <b>文献关联</b>
-      <label className="row">
+      <label className="row" title="全部关联">
         <input
           type="checkbox"
           checked={selected.length === kinds.length}
@@ -632,47 +598,78 @@ function RelationFilter({
           }}
           onChange={(e) => set(e.target.checked ? null : [])}
         />
-        全部关联
+        文献关联
       </label>
-      {kinds.map((kind, i) => (
-        <label key={kind} className="row">
-          <input
-            type="checkbox"
-            checked={selected.includes(kind)}
-            onChange={(e) => {
-              const next = e.target.checked
-                ? [...selected, kind]
-                : selected.filter((k) => k !== kind);
-              set(next.length === kinds.length ? null : next);
+      {kinds.map((kind) => (
+        <div key={kind} className="relationChoice">
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={selected.includes(kind)}
+              onChange={(e) => {
+                const next = e.target.checked
+                  ? [...selected, kind]
+                  : selected.filter((k) => k !== kind);
+                set(next.length === kinds.length ? null : next);
+              }}
+            />
+            <span>{kind}</span>
+          </label>
+          <button
+            type="button"
+            className="icon"
+            title={kind + " · " + relationColor(colors, kind)}
+            aria-label={kind + "颜色设置"}
+            onClick={() => {
+              input(hexColor(colors[kind]));
+              edit(kind);
             }}
-          />
-          <span>{kind}</span>
-          <i style={{ background: relationColor(i) }} />
-        </label>
+          >
+            <i style={{ background: relationColor(colors, kind) }} />
+            <Pipette />
+          </button>
+        </div>
       ))}
+      {editing && (
+        <Modal title="颜色设置" close={cancel} dismissOnEscape>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (valid) {
+                setColor(editing, color);
+                cancel();
+              }
+            }}
+          >
+            <div className="body">
+              <input
+                aria-label="HEX 色码"
+                aria-invalid={!valid}
+                ref={(el) => el?.setAttribute("autofocus", "")}
+                autoComplete="off"
+                spellCheck={false}
+                value={value}
+                onChange={(e) => input(e.target.value)}
+              />
+            </div>
+            <footer>
+              <button type="button" className="btn" onClick={cancel}>
+                取消
+              </button>
+              <button
+                type="submit"
+                className="btn primary"
+                data-save=""
+                disabled={!valid}
+              >
+                确认
+              </button>
+            </footer>
+          </form>
+        </Modal>
+      )}
     </div>
   );
-}
-function restoreOptions(data: Data): Views {
-  const all = pc.viewOptions() as Partial<Views> | null;
-  function restore(k: keyof Views): View {
-    const v = all?.[k];
-    return {
-      filter: cleanFilter(data, v?.filter),
-      sort:
-        v && orders.some((o) => o.i === v.sort)
-          ? v.sort
-          : k === "history"
-            ? "recent"
-            : "added",
-      descending: !!v?.descending,
-    };
-  }
-  return {
-    library: restore("library"),
-    favorites: restore("favorites"),
-    history: restore("history"),
-  };
 }
 type Visit = { id: string; index: number };
 type Overlay = {
@@ -721,7 +718,9 @@ export default function Page() {
   const [page, setPage] = useState(9),
     [mode, setMode] = useState(0),
     [q, search] = useState(""),
-    [viewsState, setViews] = useState(() => restoreOptions(data)),
+    [viewsState, setViews] = useState(() =>
+      restoreOptions(data, pc.viewOptions() as Partial<Views> | null),
+    ),
     [recent, record] = useState<string[]>(session.recent);
   const [pop, popup] = useState(""),
     [overlay, show] = useState<Overlay>({ name: "" }),
@@ -738,25 +737,53 @@ export default function Page() {
     timer = useRef<any>(null),
     current = useRef(data);
   const scope = page === 2 ? "favorites" : page === 3 ? "history" : "library";
-  // A sidebar shortcut is a fresh view; its filters/sort never enter viewOptions.
-  const [quick, setQuick] = useState<View | null>(null);
-  const currentView = quick ?? viewsState[scope];
+  const [activeDomain, setActiveDomain] = useState("");
+  const currentView = activeDomain
+    ? (viewsState.domains[activeDomain] ?? defaultView)
+    : viewsState[scope];
   const { filter, sort, descending } = currentView;
-  const domain = page <= 3 ? filter.domain : "";
+  const domain = page <= 3 ? activeDomain || filter.domain : "";
   function updateView(change: Partial<View>) {
-    if (quick) {
-      setQuick({ ...quick, ...change });
-      return;
+    setViews((prev) => {
+      if (!activeDomain)
+        return { ...prev, [scope]: { ...prev[scope], ...change } };
+      const view = {
+        ...(prev.domains[activeDomain] ?? defaultView),
+        ...change,
+      };
+      return { ...prev, domains: { ...prev.domains, [activeDomain]: view } };
+    });
+  }
+  function setFilter(next: typeof filters) {
+    updateView({
+      filter: scope === "library" ? { ...next, domain: "" } : next,
+    });
+  }
+  function focusDomain(code: string, pending?: typeof filters) {
+    if (scope === "library") {
+      setActiveDomain(code);
+      const target = code
+        ? (viewsState.domains[code] ?? defaultView)
+        : viewsState.library;
+      const next = { ...target.filter, domain: code };
+      if (pending) {
+        // Keep edits made during this open filter session until Apply.
+        for (const key of Object.keys(filters) as (keyof typeof filters)[])
+          if (key !== "domain" && pending[key] !== filter[key])
+            Object.assign(next, { [key]: pending[key] });
+      }
+      editFilter(next);
+    } else {
+      setFilter({ ...filter, domain: code });
+      editFilter({ ...(pending ?? filter), domain: code });
     }
-    setViews((prev) => ({ ...prev, [scope]: { ...prev[scope], ...change } }));
   }
-  function setFilter(filter: typeof filters) {
-    updateView({ filter });
-  }
-  function focusDomain(code: string) {
-    const next = { ...filter, domain: code };
-    if (scope === "library" && code) setQuick({ ...currentView, filter: next });
-    else setFilter(next);
+  function setColor(kind: string, color: string) {
+    setViews((prev) => {
+      const relationColors = { ...prev.relationColors, [kind]: color };
+      if (!color || color === branchColor) delete relationColors[kind];
+      return { ...prev, relationColors };
+    });
   }
   useEffect(() => {
     try {
@@ -778,8 +805,7 @@ export default function Page() {
           allowed,
         });
         if (!next) return;
-        current.current = next;
-        setData(next);
+        acceptData(next);
         const keep = new Set(next.works.map((w) => w.id));
         record((old) => old.filter((id) => keep.has(id)));
         select((old) => old.filter((id) => keep.has(id)));
@@ -807,40 +833,29 @@ export default function Page() {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => notify(""), 3700);
   };
-  function save(next: Data, restore = false, reset = false) {
+  function acceptData(next: Data, move?: (code: string) => string) {
+    const before = current.current;
+    current.current = next;
+    setData(next);
+    // Ordinary book edits leave the view and pagination untouched.
+    if (move || optionsRemoved(before, next)) {
+      setViews((prev) => restoreOptions(next, prev, move));
+      setActiveDomain((old) => {
+        const key = move ? move(old) : old;
+        return key === loose || next.topics.includes(key) ? key : "";
+      });
+    }
+  }
+  function save(
+    next: Data,
+    restore = false,
+    reset = false,
+    move?: (code: string) => string,
+  ) {
     try {
       next = organize(next);
       pc.save({ data: next, restore, reset, libraryId: session.libraryId });
-      setData(next);
-      setViews((prev) => {
-        let result = prev;
-        for (const k of Object.keys(prev) as (keyof Views)[]) {
-          const v = prev[k],
-            f = cleanFilter(next, v.filter);
-          if (
-            f.hiddenRelations !== v.filter.hiddenRelations ||
-            f.tag !== v.filter.tag ||
-            f.domain !== v.filter.domain ||
-            f.language !== v.filter.language ||
-            f.type !== v.filter.type
-          )
-            result = { ...result, [k]: { ...v, filter: f } };
-        }
-        return result;
-      });
-      setQuick((v) => {
-        if (!v) return null;
-        const f = cleanFilter(next, v.filter);
-        return !f.domain && v.filter.domain
-          ? null
-          : f.hiddenRelations === v.filter.hiddenRelations &&
-              f.tag === v.filter.tag &&
-              f.type === v.filter.type &&
-              f.language === v.filter.language
-            ? v
-            : { ...v, filter: f };
-      });
-      current.current = next;
+      acceptData(next, move);
       setError("");
     } catch (err: any) {
       setError("保存未完成・" + err.message);
@@ -914,7 +929,7 @@ export default function Page() {
   useEffect(() => {
     paginate(1);
     select([]);
-  }, [q, filter, sort, descending, size]);
+  }, [q, domain, filter, sort, descending, size]);
   const [directoryView, reopenDirectory] = useState(0);
   function nav(index: number, t?: string) {
     if (index === 8) reopenDirectory((v) => v + 1);
@@ -923,15 +938,7 @@ export default function Page() {
     setPage(index);
     setMode(index === 1 ? 1 : 0);
     search("");
-    setQuick(
-      index < 2 && t
-        ? {
-            filter: { ...filters, domain: t },
-            sort: "added",
-            descending: false,
-          }
-        : null,
-    );
+    setActiveDomain(index < 2 && t ? t : "");
     menu(false);
     popup("");
     select([]);
@@ -1164,19 +1171,8 @@ export default function Page() {
         key={i}
         className={"navBtn " + (!domain && page === i ? "active" : "")}
         onClick={() => {
-          if (page < 2 && i < 2 && i !== page && !quick && !domain) view(i);
-          else {
-            if (i < 2 && viewsState.library.filter.domain) {
-              setViews((prev) => ({
-                ...prev,
-                library: {
-                  ...prev.library,
-                  filter: { ...prev.library.filter, domain: "" },
-                },
-              }));
-            }
-            nav(i);
-          }
+          if (page < 2 && i < 2 && i !== page && !domain) view(i);
+          else nav(i);
         }}
         title={title}
       >
@@ -1421,7 +1417,7 @@ export default function Page() {
                 key={directoryView}
                 {...{
                   data,
-                  save,
+                  save: (next, move) => save(next, false, false, move),
                   open,
                   q,
                   focus,
@@ -1470,7 +1466,7 @@ export default function Page() {
                       <button
                         className={"plain " + (nfilter ? "selected" : "")}
                         onClick={() => {
-                          editFilter(filter);
+                          editFilter({ ...filter, domain });
                           toggle("filter");
                         }}
                       >
@@ -1537,14 +1533,9 @@ export default function Page() {
                             <select
                               aria-label="领域"
                               value={draft.domain}
-                              onChange={(e) => {
-                                const next = {
-                                  ...draft,
-                                  domain: e.target.value,
-                                };
-                                editFilter(next);
-                                setFilter(next);
-                              }}
+                              onChange={(e) =>
+                                focusDomain(e.target.value, draft)
+                              }
                             >
                               <option value="">全部领域</option>
                               {[...data.topics, loose].map((c) => (
@@ -1585,6 +1576,8 @@ export default function Page() {
                               ))}
                               <RelationFilter
                                 kinds={data.relations}
+                                colors={viewsState.relationColors}
+                                setColor={setColor}
                                 hidden={draft.hiddenRelations}
                                 set={(hiddenRelations) =>
                                   editFilter({ ...draft, hiddenRelations })
@@ -1757,6 +1750,7 @@ export default function Page() {
                     title={title}
                     relations={data.relations}
                     hiddenRelations={filter.hiddenRelations}
+                    relationColors={viewsState.relationColors}
                     open={open}
                   />
                 ) : (

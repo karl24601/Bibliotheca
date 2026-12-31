@@ -581,7 +581,10 @@ export function Analysis({ data, open, save, toast, add }: Props) {
   const [type, mode] = useState(0),
     [topic, set] = useState(data.topics[0] || loose),
     [author, who] = useState(""),
-    [forms, setForms] = useState<string[][]>([[], []]),
+    [choices, setChoices] = useState<{ forms: string[]; tags: string[] }[]>([
+      { forms: [], tags: [] },
+      { forms: [], tags: [] },
+    ]),
     [ranges, rangesSet] = useState([
       ["", ""],
       ["", ""],
@@ -589,9 +592,14 @@ export function Analysis({ data, open, save, toast, add }: Props) {
     [msg, note] = useState(""),
     [busy, wait] = useState(false),
     [maximum, cap] = useState("100");
-  const selectedForms = data.terms.forms.filter((v) => forms[type].includes(v));
-  function selectForms(next: string[]) {
-    setForms(forms.map((row, i) => (i === type ? next : row)));
+  const chosen = {
+    forms: data.terms.forms.filter((v) => choices[type].forms.includes(v)),
+    tags: data.terms.tags.filter((v) => choices[type].tags.includes(v)),
+  };
+  function selectOptions(key: keyof typeof chosen, values: string[]) {
+    setChoices((prev) =>
+      prev.map((row, i) => (i === type ? { ...row, [key]: values } : row)),
+    );
     setManualIds([]);
     clear();
   }
@@ -626,7 +634,9 @@ export function Analysis({ data, open, save, toast, add }: Props) {
     .filter(
       (w) =>
         valid &&
-        (!selectedForms.length || selectedForms.includes(w.type)) &&
+        (!chosen.forms.length || chosen.forms.includes(w.type)) &&
+        (!chosen.tags.length ||
+          w.tags.some((tag) => chosen.tags.includes(tag))) &&
         (type ? !!author.trim() : inside(w.topic, topic)),
     )
     .map((w) => ({
@@ -788,7 +798,8 @@ export function Analysis({ data, open, save, toast, add }: Props) {
       const input = {
         研究范围: type ? author : label(data.catalog, topic),
         出版时间: rangeLabel,
-        ...(selectedForms.length ? { 文献类型: selectedForms } : {}),
+        ...(chosen.forms.length ? { 文献类型: chosen.forms } : {}),
+        ...(chosen.tags.length ? { 标签: chosen.tags } : {}),
         文献: refs.map((x) => x.input),
         检索资料: evidence?.sources,
       };
@@ -959,36 +970,48 @@ export function Analysis({ data, open, save, toast, add }: Props) {
             </small>
           )}
         </div>
-        <ResearchOptions
-          label="文献类型"
-          title={selectedForms.join("、") || "全部类型"}
-          disabled={busy || answering}
-        >
-          <label className="row researchOption">
-            <input
-              type="checkbox"
-              checked={!selectedForms.length}
-              onChange={() => selectForms([])}
-            />
-            全部类型
-          </label>
-          {data.terms.forms.map((v) => (
-            <label className="row researchOption" key={v}>
-              <input
-                type="checkbox"
-                checked={selectedForms.includes(v)}
-                onChange={(e) =>
-                  selectForms(
-                    e.target.checked
-                      ? [...selectedForms, v]
-                      : selectedForms.filter((x) => x !== v),
-                  )
-                }
-              />
-              {v}
-            </label>
-          ))}
-        </ResearchOptions>
+        {(
+          [
+            ["forms", "文献类型", "全部类型"],
+            ["tags", "标签", "全部标签"],
+          ] as const
+        ).map(([key, label, all]) => {
+          const selected = chosen[key];
+          return (
+            <ResearchOptions
+              key={key}
+              label={label}
+              title={selected.join("、") || all}
+              disabled={busy || answering}
+            >
+              <label className="row researchOption">
+                <input
+                  type="checkbox"
+                  checked={!selected.length}
+                  onChange={() => selectOptions(key, [])}
+                />
+                {all}
+              </label>
+              {data.terms[key].map((v) => (
+                <label className="row researchOption" key={v}>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(v)}
+                    onChange={(e) =>
+                      selectOptions(
+                        key,
+                        e.target.checked
+                          ? [...selected, v]
+                          : selected.filter((x) => x !== v),
+                      )
+                    }
+                  />
+                  {v}
+                </label>
+              ))}
+            </ResearchOptions>
+          );
+        })}
         <label>
           数量上限
           <input

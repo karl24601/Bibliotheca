@@ -2,6 +2,7 @@ import {
   Fragment,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -27,7 +28,7 @@ import {
   codes,
   parent,
 } from "./model";
-import { diagram, diagramName } from "./diagram";
+import { branchColor, diagram, diagramName } from "./diagram";
 import { diagramPng } from "./diagramPng";
 export function Logo() {
   return (
@@ -72,12 +73,14 @@ export function Modal({
   children,
   title,
   close,
+  dismissOnEscape = false,
   side = false,
   wide = false,
 }: {
   children: ReactNode;
   title: string;
   close: () => void;
+  dismissOnEscape?: boolean;
   side?: boolean;
   wide?: boolean;
 }) {
@@ -109,7 +112,10 @@ export function Modal({
       ref={ref}
       className={(side ? "drawer " : "") + (wide ? "wide" : "")}
       aria-label={title}
-      onCancel={(e) => e.preventDefault()}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (dismissOnEscape) close();
+      }}
     >
       <section className="modal">
         <header>
@@ -145,6 +151,7 @@ export function MapView({
   open,
   relations,
   hiddenRelations,
+  relationColors,
   title,
   scope,
   focusDomain,
@@ -154,16 +161,17 @@ export function MapView({
   open: (w: Work) => void;
   relations: string[];
   hiddenRelations: string[] | null;
+  relationColors: Record<string, string>;
   title: string;
   scope: string;
   focusDomain: (code: string) => void;
   hidden: string[];
 }) {
-  const folders = codes(catalog),
-    groups = counts(list);
+  const folders = useMemo(() => codes(catalog), [catalog]);
   const start = () => {
     const shut = new Set<string>();
     if (scope || list.length <= 10) return shut;
+    const groups = counts(list);
     let dir = "";
     while (true) {
       const branch = folders.filter((c) => parent(c) === dir && groups[c]);
@@ -186,7 +194,7 @@ export function MapView({
   const board = useRef<HTMLDivElement>(null),
     svg = useRef<SVGSVGElement>(null),
     drag = useRef<number[]>([]);
-  // Keep fullscreen and the other filters intact while changing the branch.
+  // Changing the domain resets the viewport without leaving fullscreen.
   const previousScope = useRef(scope);
   useLayoutEffect(() => {
     if (previousScope.current === scope) return;
@@ -195,11 +203,25 @@ export function MapView({
     zoom(1);
     board.current?.scrollTo(0, 0);
   }, [scope]);
-  const { nodes, paths, edges, width, height } = diagram(
-    list,
-    catalog,
-    collapsed,
-    { scope, hidden, relations, hiddenRelations },
+  const { nodes, paths, edges, width, height } = useMemo(
+    () =>
+      diagram(list, catalog, collapsed, {
+        scope,
+        hidden,
+        relations,
+        hiddenRelations,
+        relationColors,
+      }),
+    [
+      list,
+      catalog,
+      collapsed,
+      scope,
+      hidden,
+      relations,
+      hiddenRelations,
+      relationColors,
+    ],
   );
   const [vw, setWidth] = useState(950),
     [vh, setHeight] = useState(600);
@@ -289,7 +311,7 @@ export function MapView({
               set(new Set([...folders.filter((t) => !parent(t)), loose]))
             }
           >
-            收起分支
+            全部收起
           </button>
         </div>
         <div className="row">
@@ -375,8 +397,10 @@ export function MapView({
                 <path
                   d={d}
                   fill="none"
-                  stroke="#b9bbc4"
-                  strokeWidth="1.65"
+                  stroke={branchColor}
+                  strokeWidth="1.85"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
                   key={i}
                 />
               ))}
@@ -410,15 +434,15 @@ export function MapView({
                       height={24}
                       rx={7}
                       fill={color}
-                      fillOpacity=".07"
+                      fillOpacity=".09"
                       stroke={color}
-                      strokeOpacity=".3"
+                      strokeOpacity=".55"
                     />
                     <text
                       y={4.5}
                       fontSize="12.5"
                       fontWeight={550}
-                      fill={color}
+                      fill="#384759"
                       textAnchor="middle"
                     >
                       {kind}
@@ -429,12 +453,6 @@ export function MapView({
               {nodes.map((n) => {
                 const root = !n.key,
                   leaf = !!n.work,
-                  expandable =
-                    !root &&
-                    !leaf &&
-                    (n.count > 0 ||
-                      (!hidden.includes("空白领域") &&
-                        folders.some((c) => parent(c) === n.key))),
                   button = leaf || !root || !!scope,
                   W = n.width;
                 const act = () => {
@@ -566,7 +584,7 @@ export function MapView({
                         </>
                       )}
                     </g>
-                    {expandable && (
+                    {n.expandable && (
                       <g
                         className="branchToggle"
                         transform={

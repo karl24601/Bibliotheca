@@ -2812,26 +2812,40 @@ main:has(.map) > .top,
   padding: 8px 12px;
   cursor: pointer;
 }
-.relationFilter {
-  border-top: 1px solid var(--line);
-  padding-bottom: 3px;
+.relationChoice {
+  display: flex;
+  align-items: center;
+  padding-right: 6px;
 }
-.relationFilter b {
-  display: block;
-  color: var(--muted);
-  margin: 11px 12px 3px;
-  font-size: 12px;
-  font-weight: 500;
+.relationChoice label.row {
+  flex: 1;
+  min-width: 0;
+  padding-left: 35px;
 }
-.relationFilter span {
+.relationChoice span {
   overflow-wrap: anywhere;
 }
-.relationFilter i {
+.relationChoice button {
+  gap: 5px;
+  width: 44px;
+}
+.relationChoice button svg {
+  width: 15px;
+  height: 15px;
+}
+.relationChoice i {
   flex: none;
-  width: 7px;
-  height: 7px;
+  width: 12px;
+  height: 12px;
   border-radius: 50%;
-  margin-left: auto;
+  box-shadow: inset 0 0 0 1px #20263422;
+}
+.relationFilter dialog {
+  width: min(360px,95vw);
+}
+.relationFilter input[aria-invalid="true"] {
+  border-color: #ad5345;
+  outline-color: #ad5345;
 }
 .relationFilter input:indeterminate {
   border-color: var(--ink);

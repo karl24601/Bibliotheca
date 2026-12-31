@@ -381,6 +381,8 @@ export function removeDomain(d: Data, root: string): Data {
     ),
   };
 }
+export const domainMove = (old: string, code: string) => (t: string) =>
+  old && inside(t, old) ? code + t.slice(old.length) : t;
 export function recode(
   d: Data,
   old: string,
@@ -394,8 +396,7 @@ export function recode(
     throw Error("无法把目录移到其子目录内。");
   if (parent(code) && !d.catalog[parent(code)]) throw Error("父目录不存在。");
   if (code !== old && d.catalog[code]) throw Error("该编码已存在。");
-  const map = (t: string) =>
-    old && inside(t, old) ? code + t.slice(old.length) : t;
+  const map = domainMove(old, code);
   const catalog: Catalog = Object.fromEntries(
     d.topics.map((c) => [map(c), d.catalog[c]]),
   );

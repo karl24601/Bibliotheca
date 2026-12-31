@@ -258,6 +258,8 @@ export type Report = {
 export type FollowContext = {
   研究范围: string;
   出版时间: string;
+  文献类型?: string[];
+  标签?: string[];
   文献: Ref["input"][];
   检索资料?: Evidence[];
   原分析: string | Report;
@@ -320,6 +322,12 @@ export function readPlan(value: string): FollowPlan {
   return { books: plan.推荐书籍, scope, items };
 }
 
+function researchFilters({ 文献类型, 标签 }: FollowContext) {
+  return {
+    ...(文献类型?.length ? { 文献类型 } : {}),
+    ...(标签?.length ? { 标签 } : {}),
+  };
+}
 export function planInput(
   context: FollowContext,
   turns: Exchange[],
@@ -328,6 +336,7 @@ export function planInput(
   const summary = context.原分析;
   return {
     研究范围: context.研究范围,
+    ...researchFilters(context),
     文献: context.文献.map((v) => [v.编号, v.标题, v.主要责任者[0]?.[0]]),
     追加文献编号: context.文献.filter((v) => v.手动追加).map((v) => v.编号),
     原分析: (typeof summary === "string" ? summary : summary.analysis).slice(
@@ -465,6 +474,7 @@ export function followInput(
   return {
     研究范围,
     出版时间,
+    ...researchFilters(context),
     文献,
     检索资料,
     原分析: material,
