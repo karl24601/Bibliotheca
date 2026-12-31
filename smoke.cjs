@@ -135,6 +135,36 @@ setImmediate(async () => {
     assert(ev.returnValue.value, ev.returnValue.error);
     let data = ev.returnValue.value.data;
     assert.equal(data, null);
+    const write = (value) => handlers.get("export")(ev, structuredClone(value));
+    const name = "知识 导图.png";
+    const png = Uint8Array.from(
+      fs.readFileSync(path.join(process.argv[2], "icon.png")),
+    ).buffer;
+    electron.dialog.showSaveDialog = async (_, options) => {
+      assert.equal(
+        path.extname(options.defaultPath),
+        "." + options.filters[0].extensions[0],
+      );
+      return { filePath: options.defaultPath };
+    };
+    assert(await write({ name, png }));
+    assert.deepEqual(fs.readFileSync(path.join(root, name)), Buffer.from(png));
+    assert(await write({ name: "书目.md", text: "上、中、下册" }));
+    assert.equal(
+      fs.readFileSync(path.join(root, "书目.md"), "utf8"),
+      "上、中、下册",
+    );
+    await assert.rejects(write({ name, text: "<svg/>" }), /不支持/);
+    await assert.rejects(write({ name, png: new ArrayBuffer(8) }), /不支持/);
+    electron.dialog.showSaveDialog = async () => ({
+      filePath: path.join(root, "wrong.md"),
+    });
+    await assert.rejects(write({ name, png }), /请选择/);
+    electron.dialog.showSaveDialog = async () => ({ canceled: true });
+    assert.equal(await write({ name, png }), false);
+    console.log(
+      "PASS PNG and UTF-8 exports, invalid input, extension and cancellation",
+    );
     if (JSDOM) {
       const dir = path.resolve(process.argv[2]);
       const w = new JSDOM(

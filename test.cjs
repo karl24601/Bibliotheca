@@ -19,6 +19,7 @@ for (const name of [
   "sample",
   "transfer",
   "diagram",
+  "diagramPng",
   "citations",
   "feeds",
   "research",
@@ -4500,7 +4501,12 @@ function testMarkdownBooks() {
   assert.equal(markdownBooks(solo).trim(), one);
   assert.throws(
     () =>
-      readRecords(single.replace("上、下册", "0 册"), "A", undefined, "items.md"),
+      readRecords(
+        single.replace("上、下册", "0 册"),
+        "A",
+        undefined,
+        "items.md",
+      ),
     /第 3 行/,
   );
   console.log(
@@ -5101,6 +5107,21 @@ async function run() {
   ]);
   assert.equal(m.authors(p).length, 1);
   assert.equal(m.authors(p)[0].nation, "英国");
+  const { pngSize } = require(path.join(tmp, "diagramPng.cjs"));
+  assert.deepEqual(pngSize(960, 600), { width: 3840, height: 2400 });
+  for (const [w, h] of [
+    [6094, 344],
+    [3870, 19874],
+    [1185, 105434],
+    [700, 250000],
+  ]) {
+    const size = pngSize(w, h);
+    assert(size.width <= 16384 && size.height <= 200000);
+    assert(size.width * size.height <= 240_000_000);
+    assert(Math.abs(size.width / w - size.height / h) <= 1 / Math.min(w, h));
+    if (h < 200000) assert(size.width >= w && size.height >= h);
+  }
+  console.log("PASS diagram PNG scaling for wide, tall and large maps");
   const tree = diagram(sample.works, sample.catalog, new Set());
   assert.equal(tree.nodes.filter((n) => n.work).length, 16);
   assert.equal(
