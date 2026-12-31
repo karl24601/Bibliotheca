@@ -34,9 +34,13 @@ for (const name of [
   });
 }
 const { sample } = require(path.join(tmp, "sample.cjs"));
-const { diagram, diagramName, branchColor, hexColor } = require(
-  path.join(tmp, "diagram.cjs"),
-);
+const {
+  diagram,
+  diagramName,
+  branchColor,
+  defaultRelationColor,
+  hexColor,
+} = require(path.join(tmp, "diagram.cjs"));
 const { csv, ris, zotero, zoteroPath, readRecords, parseCitation } = require(
   path.join(tmp, "transfer.cjs"),
 );
@@ -5369,7 +5373,9 @@ async function run() {
   assert.equal(map(null).edges.length, 0);
   const linked = map([]);
   assert.equal(linked.edges.length, 2);
-  assert(linked.edges.every((e) => e.color === branchColor));
+  assert.equal(branchColor, "#b9bbc4");
+  assert.equal(defaultRelationColor, "#91a6c1");
+  assert(linked.edges.every((e) => e.color === defaultRelationColor));
   assert.equal(hexColor(" #AbC "), "#aabbcc");
   assert.equal(hexColor("00ffCC"), "#00ffcc");
   for (const bad of ["#12", "4444", "#12345678", "url(#e)", "", null, 32])
@@ -5381,10 +5387,10 @@ async function run() {
   });
   assert.deepEqual(
     colored.edges.map((e) => e.color),
-    ["#ee9900", branchColor],
+    ["#ee9900", defaultRelationColor],
   );
   console.log(
-    "PASS default branch color, HEX validation and per-kind overrides after reordering",
+    "PASS distinct branch and relation colors, HEX validation and per-kind overrides after reordering",
   );
   assert(linked.width > map().width);
   assert.equal(new Set(linked.edges.map((e) => e.x)).size, 2);
