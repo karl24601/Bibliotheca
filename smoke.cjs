@@ -84,14 +84,14 @@ setImmediate(async () => {
   try {
     assert(win.visible);
     assert.equal(!!menu, mac);
-    assert.equal(win.title, mac ? "Bibliotheca" : "Bibliotheca 1.0.0");
+    assert.equal(win.title, "Bibliotheca");
     let blocked = false;
     win.emit("page-title-updated", {
       preventDefault: () => {
         blocked = true;
       },
     });
-    assert.equal(blocked, mac);
+    assert.equal(blocked, true);
     if (mac) {
       assert.deepEqual(
         menu.map((m) => m.label),
@@ -199,13 +199,14 @@ setImmediate(async () => {
         invoke: async (key, arg) => handlers.get(key)(ev, arg),
       });
       require(path.join(dir, "preload.cjs"));
+      assert.equal(
+        w.document.querySelector("#app p").textContent,
+        "正在打开文献库…",
+      );
       w.eval(fs.readFileSync(path.join(dir, "app.js"), "utf8"));
       await new Promise((r) => setTimeout(r, 500));
-      assert.equal(w.document.title, "Bibliotheca 1.0.0");
-      assert.equal(
-        w.document.querySelector(".logo").title,
-        "Bibliotheca 1.0.0",
-      );
+      assert.equal(w.document.title, "Bibliotheca");
+      assert.equal(w.document.querySelector(".logo").title, "Bibliotheca");
       assert(
         [...w.document.querySelectorAll("input")].some(
           (el) =>
@@ -226,9 +227,10 @@ setImmediate(async () => {
       const q = (selector) => w.document.querySelector(selector);
       const click = async (label) => {
         // A directory scan can outlast the preceding click's render tick.
-        const find = () => Array.from(w.document.querySelectorAll("button")).find(
-          (x) => x.title === label || x.textContent.trim() === label,
-        );
+        const find = () =>
+          Array.from(w.document.querySelectorAll("button")).find(
+            (x) => x.title === label || x.textContent.trim() === label,
+          );
         const deadline = Date.now() + 4000;
         let b = find();
         while ((!b || b.disabled) && Date.now() < deadline) {
@@ -279,9 +281,31 @@ setImmediate(async () => {
       );
       await choose("local");
       assert.equal(q("dialog select").value, "local");
-      assert.equal(
-        w.document.querySelectorAll("dialog input[type=number]").length,
-        2,
+      const pages = w.document.querySelectorAll(
+        "dialog input[inputmode=numeric]",
+      );
+      assert.equal(pages.length, 2);
+      const changeNumber = (el, text) => {
+        const { set } = Object.getOwnPropertyDescriptor(
+          w.HTMLInputElement.prototype,
+          "value",
+        );
+        set.call(el, text);
+        el.dispatchEvent(new w.Event("input", { bubbles: true }));
+      };
+      for (const el of pages) {
+        const before = el.value;
+        for (const invalid of ["0", "-1", "2.5", "1e3"]) {
+          changeNumber(el, invalid);
+          assert.equal(el.value, before);
+        }
+        changeNumber(el, "23");
+        assert.equal(el.value, "23");
+        changeNumber(el, before);
+        assert.equal(el.value, before);
+      }
+      console.log(
+        "PASS OCR numeric fields reject invalid edits and accept positive pages",
       );
       assert(
         !q("dialog input[type=password]") &&

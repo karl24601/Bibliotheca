@@ -5373,6 +5373,24 @@ async function run() {
   assert.equal(map(null).edges.length, 0);
   const linked = map([]);
   assert.equal(linked.edges.length, 2);
+  const same = structuredClone(pair);
+  same[2].links[0].kind = same[1].links[0].kind;
+  const sameKind = map([], same).edges;
+  assert.equal(sameKind.length, 2);
+  assert.deepEqual(
+    sameKind
+      .map((edge) =>
+        edge.ends
+          .map((n) => n.work.id)
+          .sort()
+          .join(":"),
+      )
+      .sort(),
+    [1, 2].map((i) => [same[0].id, same[i].id].sort().join(":")).sort(),
+  );
+  console.log(
+    "PASS each relation targets its own two visible books, including repeated labels",
+  );
   assert.equal(branchColor, "#b9bbc4");
   assert.equal(defaultRelationColor, "#91a6c1");
   assert(linked.edges.every((e) => e.color === defaultRelationColor));
@@ -5424,10 +5442,77 @@ async function run() {
   let db = library(tmp);
   db.save(sample, true);
   {
-    const { restoreOptions, optionsRemoved } = require(
-      path.join(tmp, "views.cjs"),
-    );
+    const {
+      restoreOptions,
+      optionsRemoved,
+      filterSummary,
+      hiddenFields,
+    } = require(path.join(tmp, "views.cjs"));
     const views = restoreOptions(sample, null);
+    const f = views.library.filter;
+    const summary = (patch) =>
+      filterSummary({ ...f, ...patch }, sample.relations);
+    const count = (patch) => summary(patch).count;
+    assert.equal(summary({}).limitsResults, false);
+    assert.equal(summary({ hidden: ["多个版本"] }).limitsResults, true);
+    assert.equal(summary({ to: "2000" }).limitsResults, true);
+    assert.deepEqual(hiddenFields(f, sample.relations), [
+      "空白领域",
+      "文献关联",
+    ]);
+    assert.equal(count({}), 1);
+    assert.equal(count({ hiddenRelations: [], hidden: [] }), 0);
+    assert.equal(count({ hidden: [] }), 1);
+    assert.equal(count({ hidden: [], hiddenRelations: ["文献译介"] }), 1);
+    assert.equal(
+      count({ hidden: ["责任方式", "多个版本"], hiddenRelations: [] }),
+      1,
+    );
+    assert.equal(count({ from: "1900" }), 2);
+    assert.equal(count({ to: "2000" }), 2);
+    assert.equal(count({ from: "1900", to: "2000" }), 2);
+    assert.equal(
+      count({
+        from: "1900",
+        to: "2000",
+        domain: "B",
+        language: "中文",
+        type: "专著",
+        tag: "A",
+      }),
+      6,
+    );
+    const dirty = { ...views.library, filter: { ...f, from: "-1", to: "1.1" } };
+    assert.deepEqual(
+      restoreOptions(sample, { library: dirty }).library.filter,
+      f,
+    );
+    console.log(
+      "PASS active filter fields count defaults, grouped hidden options and year range",
+    );
+    for (const value of [
+      "0",
+      "0000",
+      "-1",
+      "−1",
+      "+3",
+      "1.5",
+      ".2",
+      "1e3",
+      "12a",
+      "9007199254740992",
+      null,
+      undefined,
+    ])
+      assert.equal(m.positiveInteger(value), "");
+    assert.equal(m.positiveInteger("１９９９", 9999), "1999");
+    assert.equal(m.positiveInteger("1"), "1");
+    assert.equal(m.positiveInteger("10000", 9999), "");
+    assert.equal(m.positiveInteger("65535", 65535), "65535");
+    assert.equal(m.positiveInteger("65536", 65535), "");
+    console.log(
+      "PASS positive integer edits, invalid input and legacy filter values",
+    );
     views.domains["B.c"] = {
       ...views.library,
       sort: "title",
