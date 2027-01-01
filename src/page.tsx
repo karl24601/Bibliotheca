@@ -2,7 +2,9 @@ import { LanguageChoice } from "./choice";
 import { defaultRelationColor, hexColor, relationColor } from "./diagram";
 import {
   defaultView,
+  filterSummary,
   filters,
+  hiddenFields,
   hideLabels,
   orders,
   restoreOptions,
@@ -11,7 +13,7 @@ import {
   type Views,
 } from "./views";
 import { Home } from "./home";
-import { TagFilter } from "./inputs";
+import { IntegerInput, TagFilter } from "./inputs";
 import { sample } from "./sample";
 import { Authors, Domains } from "./directory";
 import { Users, FolderTree, Check, Database } from "lucide-react";
@@ -206,13 +208,11 @@ function McpSettings({ close }: { close: () => void }) {
           <>
             <label>
               本机端口
-              <input
-                type="number"
-                min="1024"
-                max="65535"
+              <IntegerInput
+                max={65535}
                 disabled={busy}
                 value={port}
-                onChange={(e) => setPort(e.target.value)}
+                update={setPort}
               />
             </label>
           </>
@@ -983,13 +983,10 @@ export default function Page() {
     show({ name: "详情", w, index, trail });
   }
   const tokens = q.trim().split(/\s+/).map(norm).filter(Boolean);
-  const nfilter = Object.entries(filter).filter(([k, v]) =>
-    k === "hiddenRelations"
-      ? v !== null
-      : k === "hidden"
-        ? JSON.stringify(filter.hidden) !== JSON.stringify(filters.hidden)
-        : !!v,
-  ).length;
+  const { count: nfilter, limitsResults } = filterSummary(
+    filter,
+    data.relations,
+  );
   // The detail pane shows incoming links as well as outgoing ones.
   const incoming = new Map<string, string[]>();
   if (tokens.length)
@@ -1550,13 +1547,9 @@ export default function Page() {
                             <span>隐藏</span>
                             <details>
                               <summary>
-                                {[
-                                  ...draft.hidden,
-                                  ...((draft.hiddenRelations ?? data.relations)
-                                    .length
-                                    ? ["文献关联"]
-                                    : []),
-                                ].join("、") || "不隐藏"}
+                                {hiddenFields(draft, data.relations).join(
+                                  "、",
+                                ) || "不隐藏"}
                               </summary>
                               {hideLabels.map((k) => (
                                 <label key={k} className="row">
@@ -1594,22 +1587,20 @@ export default function Page() {
                           <label>
                             出版年份
                             <div className="row">
-                              <input
+                              <IntegerInput
                                 placeholder="起始年"
-                                type="number"
+                                max={9999}
                                 value={draft.from}
-                                onChange={(e) =>
-                                  editFilter({ ...draft, from: e.target.value })
+                                update={(from) =>
+                                  editFilter({ ...draft, from })
                                 }
                               />
                               <span>至</span>
-                              <input
+                              <IntegerInput
                                 placeholder="截止年"
-                                type="number"
+                                max={9999}
                                 value={draft.to}
-                                onChange={(e) =>
-                                  editFilter({ ...draft, to: e.target.value })
-                                }
+                                update={(to) => editFilter({ ...draft, to })}
                               />
                             </div>
                           </label>
@@ -1724,7 +1715,7 @@ export default function Page() {
                             : "这里还没有匹配的文献"
                       }
                     >
-                      {q || nfilter ? (
+                      {q || limitsResults ? (
                         <button
                           className="btn"
                           onClick={() => {

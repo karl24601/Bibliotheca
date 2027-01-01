@@ -28,11 +28,16 @@ import {
   codes,
   parent,
 } from "./model";
-import { branchColor, diagram, diagramName } from "./diagram";
+import {
+  branchColor,
+  defaultRelationColor,
+  diagram,
+  diagramName,
+} from "./diagram";
 import { diagramPng } from "./diagramPng";
 export function Logo() {
   return (
-    <div className="logo" title="Bibliotheca 1.0.0">
+    <div className="logo" title="Bibliotheca">
       <img src="./icon.svg" alt="" width={32} height={32} draggable={false} />
       <span>Bibliotheca</span>
     </div>
@@ -144,6 +149,16 @@ export function Empty({
     </div>
   );
 }
+function activateOnKey(action: () => void) {
+  return (e: React.KeyboardEvent) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    if (!e.repeat) action();
+  };
+}
+
+const workFrame = { y: -25, height: 50, rx: 9 };
+
 export function MapView({
   hidden,
   list,
@@ -223,6 +238,10 @@ export function MapView({
       relationColors,
     ],
   );
+  const [highlight, setHighlight] = useState<(typeof edges)[number] | null>(
+    null,
+  );
+  const activeIndex = highlight ? edges.indexOf(highlight) : -1;
   const [vw, setWidth] = useState(950),
     [vh, setHeight] = useState(600);
   useEffect(() => {
@@ -404,52 +423,71 @@ export function MapView({
                   key={i}
                 />
               ))}
-              {edges.map(({ path, heads, color, kind, x, y, width }, i) => (
-                <g
-                  key={i}
-                  className="relationEdge"
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                >
-                  <path d={path} stroke="white" strokeWidth="5" fill="none" />
-                  <path
-                    d={path + " " + heads}
-                    stroke={color}
-                    strokeWidth="1.8"
-                    fill="none"
-                  />
-                  <g transform={"translate(" + x + "," + y + ")"}>
-                    <rect
-                      x={-width / 2}
-                      y={-12}
-                      width={width}
-                      height={24}
-                      rx={7}
-                      fill="white"
+              {edges.map((edge, i) => {
+                const { path, heads, color, kind, x, y, width, ends } = edge;
+                const reveal = () => setHighlight(edge);
+                return (
+                  <g
+                    key={i}
+                    className="relationEdge"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={
+                      kind +
+                      "：" +
+                      ends.map((n) => n.work!.editions[0].title).join("、")
+                    }
+                    onClick={reveal}
+                    onKeyDown={activateOnKey(reveal)}
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  >
+                    <path
+                      d={path}
+                      stroke="transparent"
+                      strokeWidth="12"
+                      fill="none"
                     />
-                    <rect
-                      x={-width / 2}
-                      y={-12}
-                      width={width}
-                      height={24}
-                      rx={7}
-                      fill={color}
-                      fillOpacity=".09"
+                    <path d={path} stroke="white" strokeWidth="5" fill="none" />
+                    <path
+                      d={path + " " + heads}
                       stroke={color}
-                      strokeOpacity=".55"
+                      strokeWidth="1.8"
+                      fill="none"
                     />
-                    <text
-                      y={4.5}
-                      fontSize="12.5"
-                      fontWeight={550}
-                      fill="#384759"
-                      textAnchor="middle"
-                    >
-                      {kind}
-                    </text>
+                    <g transform={"translate(" + x + "," + y + ")"}>
+                      <rect
+                        x={-width / 2}
+                        y={-12}
+                        width={width}
+                        height={24}
+                        rx={7}
+                        fill="white"
+                      />
+                      <rect
+                        x={-width / 2}
+                        y={-12}
+                        width={width}
+                        height={24}
+                        rx={7}
+                        fill={color}
+                        fillOpacity=".09"
+                        stroke={color}
+                        strokeOpacity=".55"
+                      />
+                      <text
+                        y={4.5}
+                        fontSize="12.5"
+                        fontWeight={550}
+                        fill="#384759"
+                        textAnchor="middle"
+                      >
+                        {kind}
+                      </text>
+                    </g>
                   </g>
-                </g>
-              ))}
+                );
+              })}
               {nodes.map((n) => {
                 const root = !n.key,
                   leaf = !!n.work,
@@ -471,16 +509,7 @@ export function MapView({
                       role={button ? "button" : undefined}
                       tabIndex={button ? 0 : undefined}
                       aria-label={n.work?.editions[0].title || n.title}
-                      onKeyDown={(e) => {
-                        if (
-                          button &&
-                          !e.repeat &&
-                          ["Enter", " "].includes(e.key)
-                        ) {
-                          e.preventDefault();
-                          act();
-                        }
-                      }}
+                      onKeyDown={button ? activateOnKey(act) : undefined}
                       onClick={() => button && act()}
                     >
                       <title>
@@ -532,11 +561,8 @@ export function MapView({
                         <>
                           <rect
                             className="target"
-                            x="0"
-                            y="-25"
+                            {...workFrame}
                             width={W}
-                            height="50"
-                            rx="9"
                             fill="#fff"
                             stroke="#dddde4"
                             strokeWidth="1.1"
@@ -595,12 +621,7 @@ export function MapView({
                         aria-label={toggleLabel}
                         aria-expanded={!n.collapsed}
                         onClick={() => toggle(n.key)}
-                        onKeyDown={(e) => {
-                          if (["Enter", " "].includes(e.key)) {
-                            e.preventDefault();
-                            if (!e.repeat) toggle(n.key);
-                          }
-                        }}
+                        onKeyDown={activateOnKey(() => toggle(n.key))}
                       >
                         <title>{toggleLabel}</title>
                         <circle
@@ -624,6 +645,38 @@ export function MapView({
                   </Fragment>
                 );
               })}
+              {/* One opacity animation covers both ends. The exported SVG clone
+                  has no stylesheet, so its overlay stays fully transparent. */}
+              {highlight && activeIndex >= 0 && (
+                <g
+                  key={activeIndex}
+                  className="relationPulse"
+                  aria-hidden="true"
+                  pointerEvents="none"
+                  fill="none"
+                  stroke={defaultRelationColor}
+                  opacity="0"
+                  onAnimationEnd={() => setHighlight(null)}
+                >
+                  {highlight.ends.map(({ key, x, y, width }) => (
+                    <g key={key} transform={`translate(${x},${y})`}>
+                      <rect
+                        {...workFrame}
+                        width={width}
+                        strokeWidth="9"
+                        strokeOpacity=".07"
+                      />
+                      <rect
+                        {...workFrame}
+                        width={width}
+                        strokeWidth="5"
+                        strokeOpacity=".15"
+                      />
+                      <rect {...workFrame} width={width} strokeWidth="1.8" />
+                    </g>
+                  ))}
+                </g>
+              )}
             </svg>
           </div>
         )}

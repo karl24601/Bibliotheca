@@ -2,6 +2,7 @@ import { CitationSettings } from "./citationSettings";
 import { targetURL, bookSource } from "./sources";
 import {
   Suggest,
+  IntegerInput,
   AuthorMatch,
   DetailSettings,
   type DetailOptions,
@@ -219,12 +220,12 @@ function NumberEntry({
 }) {
   const [typing, set] = useState(false);
   return (
-    <input
+    <IntegerInput
       aria-label="版次"
       className="numberEntry"
-      inputMode="numeric"
-      maxLength={typing ? 4 : undefined}
-      value={typing ? value : ordinal(value, language)}
+      max={9999}
+      value={value}
+      formatted={typing ? undefined : ordinal(value, language)}
       placeholder="填写数字，如 2"
       onFocus={(e) => {
         set(true);
@@ -232,13 +233,7 @@ function NumberEntry({
         requestAnimationFrame(() => el.select());
       }}
       onBlur={() => set(false)}
-      onChange={(x) => {
-        const n = x.target.value
-          .normalize("NFKC")
-          .replace(/[^0-9]/g, "")
-          .slice(0, 4);
-        edit(n ? String(+n) : "");
-      }}
+      update={(n) => edit(n ? String(+n) : "")}
     />
   );
 }
@@ -939,18 +934,13 @@ export function Editor({
                     年份<em>*</em>
                   </th>
                   <td>
-                    <input
+                    <IntegerInput
                       aria-label="年份"
                       placeholder="填写出版年"
-                      inputMode="numeric"
+                      max={9999}
                       value={e.year}
                       required
-                      maxLength={4}
-                      onChange={(x) =>
-                        edit({
-                          year: x.target.value.replace(/\D/g, "").slice(0, 4),
-                        })
-                      }
+                      update={(year) => edit({ year })}
                     />
                   </td>
                   <th>出版社</th>
@@ -1045,6 +1035,13 @@ export function Editor({
                         value={v.publisher}
                         options={suggestions.publishers}
                         update={(publisher) => setVolume(n, { publisher })}
+                      />
+                    ) : k === "year" ? (
+                      <IntegerInput
+                        aria-label="分册年份"
+                        max={9999}
+                        value={v.year}
+                        update={(year) => setVolume(n, { year })}
                       />
                     ) : (
                       <input

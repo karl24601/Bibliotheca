@@ -168,7 +168,7 @@ function connect(
       x === lanes.at(-1)!.x || b === a + 1
         ? (y1 + y2) / 2
         : (leaves[mid].y + leaves[mid + 1].y) / 2;
-    return { kind, color, x, y, width, path, heads };
+    return { kind, color, x, y, width, path, heads, ends: [top, bottom] };
   });
   return { edges, end };
 }

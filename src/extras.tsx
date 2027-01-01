@@ -7,7 +7,7 @@ import {
   type Candidate,
 } from "./feeds";
 import { feedText, limit } from "./feedCodec";
-import { Suggest } from "./inputs";
+import { IntegerInput, Suggest } from "./inputs";
 import { authors, inside, label, loose, summary, domainOption } from "./model";
 
 import type { SearchBatch } from "./evidence";
@@ -953,13 +953,11 @@ export function Analysis({ data, open, save, toast, add }: Props) {
             {["起始年份", "结束年份"].map((l, i) => (
               <label key={l}>
                 {l}
-                <input
-                  type="number"
-                  min="1"
-                  max="9999"
+                <IntegerInput
+                  max={9999}
                   placeholder="不限"
                   value={ranges[type][i]}
-                  onChange={(e) => rangeChange(i, e.target.value)}
+                  update={(v) => rangeChange(i, v)}
                 />
               </label>
             ))}
@@ -1014,14 +1012,11 @@ export function Analysis({ data, open, save, toast, add }: Props) {
         })}
         <label>
           数量上限
-          <input
-            type="number"
-            min="1"
-            step="1"
+          <IntegerInput
             aria-label="数量上限"
             value={maximum}
-            onChange={(e) => {
-              cap(e.target.value);
+            update={(v) => {
+              cap(v);
               clear();
             }}
           />

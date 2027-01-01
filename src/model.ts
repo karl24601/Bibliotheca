@@ -93,6 +93,20 @@ const legacyKinds = ["对应语种", "对照阅读", "引用", "理论回应", "
 export const uniq = (a: string[]) => [
   ...new Set(a.map((s) => s.trim()).filter(Boolean)),
 ];
+// Reject a whole invalid value. Stripping punctuation turns -1 or 1.5 into a different number.
+export function positiveInteger(value: unknown, max = Number.MAX_SAFE_INTEGER) {
+  if (typeof value !== "string") return "";
+  const digits = value.replace(/[０-９]/g, (c) =>
+    String.fromCharCode(c.charCodeAt(0) - 0xfee0),
+  );
+  return /^\d+$/.test(digits) &&
+    +digits > 0 &&
+    +digits <= max &&
+    digits.length <= String(max).length
+    ? digits
+    : "";
+}
+
 export function editionNumber(input: unknown) {
   const s = String(input || "")
     .normalize("NFKC")

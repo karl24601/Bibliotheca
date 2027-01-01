@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import {
   containsText,
+  positiveInteger,
   editionPattern,
   ordinal,
   lang,
@@ -30,6 +31,45 @@ import {
   type NameRules,
 } from "./model";
 import { Modal } from "./ui";
+
+// A number control can temporarily display signs, decimals and exponents even
+// when its value is empty. Validate the complete edit, including pasted text.
+export function IntegerInput({
+  value,
+  max = Number.MAX_SAFE_INTEGER,
+  update,
+  formatted,
+  ...props
+}: Omit<
+  React.ComponentProps<"input">,
+  "type" | "value" | "onChange" | "max"
+> & {
+  value: string;
+  max?: number;
+  update: (next: string) => void;
+  formatted?: string;
+}) {
+  const digits = positiveInteger(value, max);
+  return (
+    <input
+      {...props}
+      type="text"
+      inputMode="numeric"
+      value={formatted ?? digits}
+      onChange={(e) => {
+        const raw = e.currentTarget.value;
+        const next = positiveInteger(raw, max);
+        if (!raw || next) update(next);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+        e.preventDefault();
+        const step = e.key === "ArrowUp" ? 1 : -1;
+        update(String(Math.min(max, Math.max(1, +digits + step))));
+      }}
+    />
+  );
+}
 
 // The native top layer keeps completions visible inside the scrolling detail table.
 export function Suggest({

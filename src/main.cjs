@@ -749,7 +749,7 @@ async function boot() {
 }
 async function createWindow() {
   const win = (windowMain = new BrowserWindow({
-    title: mac ? "Bibliotheca" : "Bibliotheca 1.0.0",
+    title: "Bibliotheca",
     width: 1400,
     height: 925,
     minWidth: 960,
@@ -811,7 +811,7 @@ async function createWindow() {
         : [];
     if (opts.length) Menu.buildFromTemplate(opts).popup({ window: win });
   });
-  if (mac) win.on("page-title-updated", (event) => event.preventDefault());
+  win.on("page-title-updated", (event) => event.preventDefault());
   win.once("closed", () => {
     if (windowMain === win) windowMain = null;
   });

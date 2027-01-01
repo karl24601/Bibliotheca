@@ -2185,6 +2185,23 @@ main:has(.map) > .top,
   stroke: #78787f;
   stroke-width: 1.5;
 }
+.mindwrap .relationEdge:is(:hover, :focus-visible) rect[stroke] {
+  stroke-opacity: 1;
+  stroke-width: 1.5;
+  fill-opacity: 0.15;
+}
+.mindwrap .relationPulse {
+  animation: relationPulse 1.3s ease-in-out 1;
+}
+@keyframes relationPulse {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  38% {
+    opacity: 1;
+  }
+}
 .mindwrap svg {
   display: block;
 }
@@ -2841,7 +2858,7 @@ main:has(.map) > .top,
   box-shadow: inset 0 0 0 1px #20263422;
 }
 .relationFilter dialog {
-  width: min(360px,95vw);
+  width: min(360px, 95vw);
 }
 .relationFilter input[aria-invalid="true"] {
   border-color: #ad5345;
@@ -2849,7 +2866,8 @@ main:has(.map) > .top,
 }
 .relationFilter input:indeterminate {
   border-color: var(--ink);
-  background: linear-gradient(white,white) center / 8px 2px no-repeat var(--ink);
+  background: linear-gradient(white, white) center / 8px 2px no-repeat
+    var(--ink);
 }
 .hideFields label:hover {
   background: #f6f6f8;
@@ -3019,14 +3037,16 @@ main:has(.map) > .top,
   padding-top: 19px;
   margin-top: 6px;
 }
-.roleSwitch button { flex: 1; }
+.roleSwitch button {
+  flex: 1;
+}
 .rulePanel .tabs {
   justify-content: space-between;
   gap: 8px;
   flex-shrink: 0;
 }
 .rulePanel .tabs button {
-  font-size: .88rem;
+  font-size: 0.88rem;
   padding-inline: 2px;
 }
 .optionList .row {

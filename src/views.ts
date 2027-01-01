@@ -1,4 +1,4 @@
-import { type Data, loose } from "./model";
+import { type Data, loose, positiveInteger } from "./model";
 import { defaultRelationColor, hexColor } from "./diagram";
 
 export const hideLabels = [
@@ -28,6 +28,27 @@ export const filters = {
   to: "",
   domain: "",
 };
+export function hiddenFields(f: typeof filters, relations: string[]) {
+  return (f.hiddenRelations ?? relations).length
+    ? [...f.hidden, "文献关联"]
+    : f.hidden;
+}
+
+// A range and a group of checkboxes each occupy one field in the filter menu.
+export function filterSummary(f: typeof filters, relations: string[]) {
+  const fields = [f.type, f.language, f.domain, f.tag, f.from || f.to].filter(
+    Boolean,
+  );
+  const hidden = hiddenFields(f, relations);
+  return {
+    count: fields.length + (hidden.length ? 1 : 0),
+    // Display preferences alone cannot make the list empty.
+    limitsResults:
+      fields.length > 0 ||
+      f.hidden.some((k) => k === "单一版本" || k === "多个版本"),
+  };
+}
+
 export type View = { filter: typeof filters; sort: Order; descending: boolean };
 export type Views = {
   library: View;
@@ -45,7 +66,9 @@ export const defaultView: View = {
 function cleanFilter(data: Data, f?: typeof filters) {
   const result = { ...filters };
   if (!f) return result;
-  for (const k of ["from", "to", "type", "language", "tag", "domain"] as const)
+  result.from = positiveInteger(f.from, 9999);
+  result.to = positiveInteger(f.to, 9999);
+  for (const k of ["type", "language", "tag", "domain"] as const)
     if (typeof f[k] === "string") result[k] = f[k];
   if (Array.isArray(f.hidden))
     result.hidden = hideLabels.filter((x) => f.hidden.includes(x));

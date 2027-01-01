@@ -1,3 +1,4 @@
+import { IntegerInput } from "./inputs";
 import { ocrMaxBytes, ocrSizeMessage } from "./ocr";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import {
@@ -984,14 +985,11 @@ export function FileSettings(
         {setting === 0 && (
           <label>
             最少连续命中字符数
-            <input
+            <IntegerInput
               aria-label="最少连续命中字符数"
               autoFocus
-              type="number"
-              min={1}
-              step={1}
               value={draft}
-              onChange={(e) => draftMinimum(e.target.value)}
+              update={draftMinimum}
             />
           </label>
         )}
@@ -1241,12 +1239,8 @@ function OCR({
     +start > 0 &&
     ((local && end === "") ||
       (Number.isSafeInteger(+end) && count >= 1 && (local || count <= 200)));
-  const [badEnd, setBadEnd] = useState(false);
   const disabled =
-    busy ||
-    badEnd ||
-    !valid ||
-    (!local && (tooLarge || (!keyId && !token.trim())));
+    busy || !valid || (!local && (tooLarge || (!keyId && !token.trim())));
   // A completed task must not open a dialog over the user's next activity.
   const attached = useRef(true);
   useLayoutEffect(() => {
@@ -1317,7 +1311,6 @@ function OCR({
             disabled={busy}
             onChange={(e) => {
               setLocal(e.target.value === "local");
-              setBadEnd(false);
               note("");
             }}
           >
@@ -1357,26 +1350,18 @@ function OCR({
         <div className="twocol">
           <label>
             起始页
-            <input
-              type="number"
-              min={1}
+            <IntegerInput
               disabled={busy}
               value={start}
-              onChange={(e) => changeRange({ ...range, start: e.target.value })}
+              update={(start) => changeRange({ ...range, start })}
             />
           </label>
           <label>
             结束页
-            <input
-              type="number"
-              min={+start || 1}
-              max={local ? undefined : +start + 199}
+            <IntegerInput
               disabled={busy}
               value={end}
-              onChange={(e) => {
-                setBadEnd(e.target.validity.badInput);
-                changeRange({ ...range, end: e.target.value });
-              }}
+              update={(end) => changeRange({ ...range, end })}
             />
           </label>
         </div>
